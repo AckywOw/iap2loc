@@ -84,13 +84,17 @@ jobs:
         if: failure()
         shell: bash
         run: |
+          set +e
           log="$RUNNER_TEMP/build.log"
-          [ -f "$log" ] || exit 0
-          grep -E "(error|warning): " "$log" | grep -v "^note:" | head -40 | while IFS= read -r line; do
+          if [ ! -f "$log" ]; then echo "no build log"; exit 0; fi
+          grep -E "(error|warning): " "$log" | head -20 | while IFS= read -r line; do
             echo "::error::$line"
           done
+          echo "---- errors ----"
+          grep -E "(error|warning): " "$log" | head -40
           echo "---- tail ----"
           tail -40 "$log"
+          exit 0
 
       - name: Pick an available iPhone simulator
         id: simulator
@@ -124,13 +128,17 @@ jobs:
         if: failure()
         shell: bash
         run: |
+          set +e
           log="$RUNNER_TEMP/test.log"
-          [ -f "$log" ] || exit 0
-          grep -E ": error: " "$log" | head -40 | while IFS= read -r line; do
+          if [ ! -f "$log" ]; then echo "no test log"; exit 0; fi
+          grep -E "(error: |Test Case .* failed|Testing failed|BUILD FAILED)" "$log" | head -20 | while IFS= read -r line; do
             echo "::error::$line"
           done
           echo "---- failures ----"
-          grep -E "(Test Case .* failed|\.swift:[0-9]+: error)" "$log" | head -40
+          grep -E "(error: |Test Case .*(failed|passed)|Testing failed|BUILD FAILED|TEST FAILED)" "$log" | head -60
+          echo "---- tail ----"
+          tail -40 "$log"
+          exit 0
 
       - name: Build the unsigned IPA
         working-directory: ios

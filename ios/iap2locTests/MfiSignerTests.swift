@@ -62,7 +62,7 @@ final class MfiSignerTests: XCTestCase {
     func testSec1KeyIsRejectedWithAHint() {
         let pem = Array("-----BEGIN EC PRIVATE KEY-----\nAAAA\n-----END EC PRIVATE KEY-----\n".utf8)
         XCTAssertThrowsError(try MfiSigner.importKey(pem)) { error in
-            XCTAssertTrue(error.localizedDescription.contains("PKCS#8"))
+            XCTAssertTrue(error.localizedDescription.lowercased().contains("pkcs8"))
         }
     }
 

@@ -43,6 +43,9 @@ targets:
         CODE_SIGN_STYLE: Automatic
         CODE_SIGNING_ALLOWED: NO
         SUPPORTS_MACCATALYST: NO
+      configs:
+        Debug:
+          ENABLE_TESTABILITY: YES
     dependencies:
       - sdk: Security.framework
       - sdk: MapKit.framework
