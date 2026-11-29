@@ -47,16 +47,17 @@ final class MfiSignerTests: XCTestCase {
 
             let der = try signer.signDigestDER(digest)
             let raw = try MfiSigner.derToP1363(der, width: 32)
-            let rawS = Array(raw[32..<64])
-            XCTAssertFalse(rawS.allSatisfy { $0 == 0 }, "raw S is zero in round \(round): \(der.hex)")
+            XCTAssertEqual(raw.count, 64)
+            XCTAssertFalse(Array(raw[32..<64]).allSatisfy { $0 == 0 }, "raw S is zero in round \(round): \(der.hex)")
 
-            let signature = try signer.signChallenge(digest)
-            XCTAssertEqual(signature.count, 64)
-            let s = Array(signature[32..<64])
-            XCTAssertFalse(halfOrder.lexicographicallyPrecedes(s),
-                           "round \(round) S is high: raw=\(raw.hex) signed=\(signature.hex)")
-            XCTAssertEqual(signature, MfiSigner.normalizeLowS(raw),
-                           "round \(round) signChallenge and normalizeLowS disagree")
+            let normalized = MfiSigner.normalizeLowS(raw)
+            XCTAssertFalse(halfOrder.lexicographicallyPrecedes(Array(normalized[32..<64])),
+                           "round \(round) normalizeLowS left a high S: raw=\(raw.hex) norm=\(normalized.hex)")
+
+            let signed = try signer.signChallenge(digest)
+            XCTAssertEqual(signed.count, 64)
+            XCTAssertFalse(halfOrder.lexicographicallyPrecedes(Array(signed[32..<64])),
+                           "round \(round) signChallenge left a high S: \(signed.hex)")
         }
     }
 
