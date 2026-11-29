@@ -50,7 +50,7 @@ final class AccessoryFlowTests: XCTestCase {
 
             case 0xAA03:
                 if let signature = message.parameters[0],
-                   TestKeys.verify(signature, digest: challenge, key: key) {
+                   TestKeys.verify(signature, digest: challenge, key: key).0 {
                     authenticated.fulfill()
                 }
                 phoneLink.send(0xAA05)

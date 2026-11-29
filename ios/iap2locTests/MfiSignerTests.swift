@@ -18,7 +18,8 @@ final class MfiSignerTests: XCTestCase {
 
         let signature = try signer.signChallenge(digest)
         XCTAssertEqual(signature.count, 64)
-        XCTAssertTrue(TestKeys.verify(signature, digest: digest, key: key))
+        let (valid, detail) = TestKeys.verify(signature, digest: digest, key: key)
+        XCTAssertTrue(valid, detail)
     }
 
     func testChallengeLengthIsEnforced() throws {

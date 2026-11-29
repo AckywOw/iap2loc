@@ -92,25 +92,30 @@ enum TestKeys {
         return derTLV(0x30, body)
     }
 
-    static func publicKey(_ key: P256.Signing.PrivateKey) -> SecKey? {
+    static func publicKey(_ key: P256.Signing.PrivateKey) -> (SecKey?, String) {
         let attributes: [CFString: Any] = [
             kSecAttrKeyType: kSecAttrKeyTypeECSECPrimeRandom,
             kSecAttrKeyClass: kSecAttrKeyClassPublic,
             kSecAttrKeySizeInBits: 256,
         ]
         var error: Unmanaged<CFError>?
-        return SecKeyCreateWithData(key.publicKey.x963Representation as CFData,
-                                    attributes as CFDictionary, &error)
+        let created = SecKeyCreateWithData(key.publicKey.x963Representation as CFData,
+                                           attributes as CFDictionary, &error)
+        let detail = error?.takeRetainedValue().localizedDescription ?? "no error"
+        return (created, detail)
     }
 
-    static func verify(_ signature: Bytes, digest: Bytes, key: P256.Signing.PrivateKey) -> Bool {
-        guard let publicKey = publicKey(key) else { return false }
+    static func verify(_ signature: Bytes, digest: Bytes, key: P256.Signing.PrivateKey) -> (Bool, String) {
+        let (publicKey, createDetail) = publicKey(key)
+        guard let publicKey else { return (false, "SecKeyCreateWithData failed: \(createDetail)") }
         var error: Unmanaged<CFError>?
-        return SecKeyVerifySignature(publicKey,
-                                     .ecdsaSignatureDigestX962SHA256,
-                                     Data(digest) as CFData,
-                                     Data(derSignature(fromP1363: signature)) as CFData,
-                                     &error)
+        let valid = SecKeyVerifySignature(publicKey,
+                                          .ecdsaSignatureDigestX962SHA256,
+                                          Data(digest) as CFData,
+                                          Data(derSignature(fromP1363: signature)) as CFData,
+                                          &error)
+        let detail = error?.takeRetainedValue().localizedDescription ?? "no error"
+        return (valid, "SecKeyVerifySignature returned \(valid): \(detail)")
     }
 }
 

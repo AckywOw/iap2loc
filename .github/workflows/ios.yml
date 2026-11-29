@@ -122,7 +122,7 @@ jobs:
           set -o pipefail
           xcodebuild -project iap2loc.xcodeproj -scheme iap2loc -configuration Debug \
             -destination 'id=${{ steps.simulator.outputs.udid }}' -derivedDataPath build \
-            CODE_SIGNING_ALLOWED=NO test -quiet 2>&1 | tee "$RUNNER_TEMP/test.log"
+            CODE_SIGNING_ALLOWED=NO test 2>&1 | tee "$RUNNER_TEMP/test.log"
 
       - name: Report the test failures
         if: failure()
