@@ -131,13 +131,14 @@ jobs:
           set +e
           log="$RUNNER_TEMP/test.log"
           if [ ! -f "$log" ]; then echo "no test log"; exit 0; fi
-          grep -E "(error: |Test Case .* failed|Testing failed|BUILD FAILED)" "$log" | head -20 | while IFS= read -r line; do
-            echo "::error::$line"
+          echo "log size: $(wc -c < "$log") bytes"
+          grep -E "(error|failed|Failed|FAILED)" "$log" | head -40
+          # The job log is not readable without a token, so the tail goes out as annotations.
+          tail -c 12000 "$log" > "$RUNNER_TEMP/tail.txt"
+          split -b 3000 "$RUNNER_TEMP/tail.txt" "$RUNNER_TEMP/chunk."
+          for f in "$RUNNER_TEMP"/chunk.*; do
+            echo "::error::$(tr '\n' '|' < "$f" | tr -d '\r' | cut -c1-3000)"
           done
-          echo "---- failures ----"
-          grep -E "(error: |Test Case .*(failed|passed)|Testing failed|BUILD FAILED|TEST FAILED)" "$log" | head -60
-          echo "---- tail ----"
-          tail -40 "$log"
           exit 0
 
       - name: Build the unsigned IPA
