@@ -106,7 +106,7 @@ xcodebuild -project iap2loc.xcodeproj -scheme iap2loc \
 | §4 ABI 校验 | `ACCSpecs` + `ACCSignatureMatches`，严格模式默认开启 |
 | §5 建连接 / 建端点 / 发布 | `ACCEndpointOpen`，`publish:NO` + `publishConnectionWithUUID:` |
 | §6 数据通路 | 单 socketpair（链路 fds[0] / 桥 fds[1]）+ 泵线程 + 三参数 data-out 回调 |
-| §7 端点探测 | `ACCProbe` 三次逐字节比对，**默认关闭**（与链路 detect 二选一，见 §13.2） |
+| §7 端点探测 | `ACCProbe` 三次逐字节比对，**默认关闭**；开启且回声成功时，`ACCEndpointProbeEchoed` 置位，链路据此跳过 Detect 直接发 SYN（§13.2 的「二选一」两种做法都支持） |
 | §8 识别 | `Identification.buildVirtual`：只声明定位消息（6=`FFFB`，7=`FFFA/FFFC`）、参数 9=0、组件 16「Location Transport」+ 22「GPS」 |
 | §8 生命周期 | Swift 侧串行队列；`ACCFreeEndpoint` 先停读、再断写、后销毁 |
 
