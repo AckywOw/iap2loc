@@ -31,6 +31,10 @@ targets:
         PRODUCT_MODULE_NAME: iap2loc
         INFOPLIST_FILE: iap2loc/Info.plist
         GENERATE_INFOPLIST_FILE: NO
+        SWIFT_OBJC_BRIDGING_HEADER: iap2loc/Bridging-Header.h
+        HEADER_SEARCH_PATHS:
+          - "$(SRCROOT)/iap2loc"
+          - "$(SRCROOT)/iap2loc/Transport"
         TARGETED_DEVICE_FAMILY: "1,2"
         MARKETING_VERSION: "0.1.0"
         CURRENT_PROJECT_VERSION: "1"
@@ -52,6 +56,8 @@ targets:
       - path: iap2locTests
         excludes:
           - "Fixtures"
+      - path: iap2locTests/Fixtures
+        buildPhase: resources
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: io.github.d1ngtalk.iap2locTests
