@@ -76,7 +76,21 @@ jobs:
           set -o pipefail
           xcodebuild -project iap2loc.xcodeproj -scheme iap2loc -configuration Debug \
             -destination 'generic/platform=iOS Simulator' -derivedDataPath build \
-            CODE_SIGNING_ALLOWED=NO build -quiet
+            CODE_SIGNING_ALLOWED=NO build -quiet 2>&1 | tee "$RUNNER_TEMP/build.log"
+
+      # Compile errors are turned into check-run annotations: the job log itself is not readable
+      # without a token, and a failing build must be diagnosable from the API alone.
+      - name: Report the compile errors
+        if: failure()
+        shell: bash
+        run: |
+          log="$RUNNER_TEMP/build.log"
+          [ -f "$log" ] || exit 0
+          grep -E "(error|warning): " "$log" | grep -v "^note:" | head -40 | while IFS= read -r line; do
+            echo "::error::$line"
+          done
+          echo "---- tail ----"
+          tail -40 "$log"
 
       - name: Pick an available iPhone simulator
         id: simulator
@@ -104,7 +118,19 @@ jobs:
           set -o pipefail
           xcodebuild -project iap2loc.xcodeproj -scheme iap2loc -configuration Debug \
             -destination 'id=${{ steps.simulator.outputs.udid }}' -derivedDataPath build \
-            CODE_SIGNING_ALLOWED=NO test -quiet
+            CODE_SIGNING_ALLOWED=NO test -quiet 2>&1 | tee "$RUNNER_TEMP/test.log"
+
+      - name: Report the test failures
+        if: failure()
+        shell: bash
+        run: |
+          log="$RUNNER_TEMP/test.log"
+          [ -f "$log" ] || exit 0
+          grep -E ": error: " "$log" | head -40 | while IFS= read -r line; do
+            echo "::error::$line"
+          done
+          echo "---- failures ----"
+          grep -E "(Test Case .* failed|\.swift:[0-9]+: error)" "$log" | head -40
 
       - name: Build the unsigned IPA
         working-directory: ios
