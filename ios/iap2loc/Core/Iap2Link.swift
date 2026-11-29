@@ -400,7 +400,9 @@ final class Iap2Link {
             return
         }
 
-        if control & Iap2Link.controlAck == 0, let payload {
+        // A data packet carries the ACK flag and a payload: it is delivered only when the ACK bit
+        // is the only flag set, which is what `control & ~ACK == 0` means.
+        if (control & ~Iap2Link.controlAck) == 0, let payload {
             try acceptSequence(sequence, session: session, payload: payload)
         }
     }

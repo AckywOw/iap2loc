@@ -132,6 +132,9 @@ jobs:
           log="$RUNNER_TEMP/test.log"
           if [ ! -f "$log" ]; then echo "no test log"; exit 0; fi
           echo "log size: $(wc -c < "$log") bytes"
+          grep -E "(error: |Test Case .* failed)" "$log" | head -20 | while IFS= read -r line; do
+            echo "::error::$(echo "$line" | cut -c1-800)"
+          done
           grep -E "(error|failed|Failed|FAILED)" "$log" | head -40
           # The job log is not readable without a token, so the tail goes out as annotations.
           tail -c 12000 "$log" > "$RUNNER_TEMP/tail.txt"

@@ -38,7 +38,7 @@ final class MfiSignerTests: XCTestCase {
         let normalised = MfiSigner.normalizeLowS(high)
         XCTAssertEqual(normalised.count, 64)
         XCTAssertEqual(normalised[63], 1)
-        XCTAssertTrue(normalised[32..<64].allSatisfy { $0 == 0 })
+        XCTAssertTrue(normalised[32..<63].allSatisfy { $0 == 0 })
 
         // An already low S is returned unchanged.
         let low = Array(repeating: 2 as UInt8, count: 64)
