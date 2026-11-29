@@ -285,24 +285,6 @@ static void ACCDestroyConnection(id client, NSString *uuid) {
     }
 }
 
-static NSString *ACCStartConnection(id client, int type, NSString *identifier) {
-    NSString *uuid = ACCCreateConnection(client, type, identifier);
-    ACCLog(@"createConnection(type=%d) → %@", type, uuid ?: @"nil");
-    return uuid;
-}
-
-static NSString *ACCStartEndpoint(id client, int transport, int protocol, NSString *identifier,
-                                  id handler, NSString *connectionUUID, BOOL publish,
-                                  ACCEndpointRef endpoint) {
-    NSString *uuid = ACCCreateEndpoint(client, transport, protocol, identifier, handler, connectionUUID, publish);
-    ACCLog(@"createEndpoint(transport=%d protocol=%d publish=%@) → %@",
-           transport, protocol, publish ? @"YES" : @"NO", uuid ?: @"nil");
-    if (uuid != nil) {
-        strlcpy(endpoint->endpointUUID, uuid.UTF8String, sizeof(endpoint->endpointUUID));
-    }
-    return uuid;
-}
-
 static NSError *ACCError(NSInteger code, NSString *message) {
     return [NSError errorWithDomain:@"iap2loc.accessory"
                                code:code
@@ -452,6 +434,24 @@ static void ACCFreeEndpoint(ACCEndpointRef endpoint) {
     }
 
     free(endpoint);
+}
+
+static NSString *ACCStartConnection(id client, int type, NSString *identifier) {
+    NSString *uuid = ACCCreateConnection(client, type, identifier);
+    ACCLog(@"createConnection(type=%d) → %@", type, uuid ?: @"nil");
+    return uuid;
+}
+
+static NSString *ACCStartEndpoint(id client, int transport, int protocol, NSString *identifier,
+                                  id handler, NSString *connectionUUID, BOOL publish,
+                                  ACCEndpointRef endpoint) {
+    NSString *uuid = ACCCreateEndpoint(client, transport, protocol, identifier, handler, connectionUUID, publish);
+    ACCLog(@"createEndpoint(transport=%d protocol=%d publish=%@) → %@",
+           transport, protocol, publish ? @"YES" : @"NO", uuid ?: @"nil");
+    if (uuid != nil) {
+        strlcpy(endpoint->endpointUUID, uuid.UTF8String, sizeof(endpoint->endpointUUID));
+    }
+    return uuid;
 }
 
 ACCEndpointRef ACCEndpointOpen(NSInteger connectionType,
