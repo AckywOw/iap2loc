@@ -71,7 +71,9 @@ struct ConsoleView: View {
                     showOnboarding = false
                 })
             }
-            .fileImporter(isPresented: $showGPX, allowedContentTypes: [.xml, UTType(filenameExtension: "gpx") ?? .xml]) { result in
+                        .fileImporter(isPresented: $showGPX,
+                          allowedContentTypes: [.xml, UTType(filenameExtension: "gpx") ?? .xml],
+                          allowsMultipleSelection: false) { result in
                 switch result {
                 case let .success(urls):
                     if let url = urls.first { model.importGPX(url) }
@@ -322,9 +324,8 @@ struct ConsoleView: View {
                 Divider()
                 ScrollView {
                     VStack(spacing: 4) {
-                        ForEach(Array(model.route.enumerated().prefix(80)), id: \.offset) { entry in
-                            let index = entry.offset
-                            let vertex = entry.element
+                        ForEach(Array(model.route.indices.prefix(80)), id: \.self) { index in
+                            let vertex = model.route[index]
                             HStack {
                                 Text(String(format: "%02d", index + 1))
                                     .font(.caption2.monospacedDigit())

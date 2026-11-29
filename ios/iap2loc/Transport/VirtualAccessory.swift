@@ -83,9 +83,10 @@ final class VirtualAccessoryTransport: Transport {
             throw VirtualAccessoryError.endpointNotReady(error?.localizedDescription ?? "未知错误")
         }
 
+        let uuid = ACCEndpointUUID(endpoint)
+        let short = uuid.isEmpty ? "unknown" : String(uuid.prefix(8))
         self.endpoint = endpoint
-        self.endpointUUID = ACCEndpointUUID(endpoint)
-        let short = endpointUUID.isEmpty ? "unknown" : String(endpointUUID.prefix(8))
+        self.endpointUUID = uuid
         self.describe = "虚拟配件端点 \(short)"
     }
 
@@ -143,34 +144,35 @@ final class TcpTransport: Transport {
     let describe: String
 
     init(host: String, port: UInt16, timeout: TimeInterval = 5) throws {
-        descriptor = Darwin.socket(AF_INET, SOCK_STREAM, 0)
-        guard descriptor >= 0 else { throw TransportError.connectFailed("socket() 失败") }
+        let fd = Darwin.socket(AF_INET, SOCK_STREAM, 0)
+        guard fd >= 0 else { throw TransportError.connectFailed("socket() 失败") }
 
         var address = sockaddr_in()
         address.sin_family = sa_family_t(AF_INET)
         address.sin_port = port.bigEndian
         guard inet_pton(AF_INET, host, &address.sin_addr) == 1 else {
-            Darwin.close(descriptor)
+            Darwin.close(fd)
             throw TransportError.connectFailed("地址无效：\(host)")
         }
 
         var tv = timeval(tv_sec: Int(timeout), tv_usec: 0)
-        setsockopt(descriptor, SOL_SOCKET, SO_SNDTIMEO, &tv, socklen_t(MemoryLayout<timeval>.size))
-        setsockopt(descriptor, SOL_SOCKET, SO_RCVTIMEO, &tv, socklen_t(MemoryLayout<timeval>.size))
+        setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, socklen_t(MemoryLayout<timeval>.size))
+        setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, socklen_t(MemoryLayout<timeval>.size))
         var one: Int32 = 1
-        setsockopt(descriptor, SOL_SOCKET, SO_NOSIGPIPE, &one, socklen_t(MemoryLayout<Int32>.size))
+        setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &one, socklen_t(MemoryLayout<Int32>.size))
 
         let result = withUnsafePointer(to: &address) { pointer in
             pointer.withMemoryRebound(to: sockaddr.self, capacity: 1) { sockaddrPointer in
-                Darwin.connect(descriptor, sockaddrPointer, socklen_t(MemoryLayout<sockaddr_in>.size))
+                Darwin.connect(fd, sockaddrPointer, socklen_t(MemoryLayout<sockaddr_in>.size))
             }
         }
         guard result == 0 else {
             let reason = String(cString: strerror(errno))
-            Darwin.close(descriptor)
+            Darwin.close(fd)
             throw TransportError.connectFailed("\(host):\(port) \(reason)")
         }
 
+        descriptor = fd
         describe = "TCP \(host):\(port)"
     }
 

@@ -141,16 +141,17 @@ struct SettingsView: View {
                 ValueRow(label: "密钥", value: "P-256 · \(report.keyBits) bit", mono: true)
                 ValueRow(label: "证书", value: "\(report.certificates.count) 张")
                 ValueRow(label: "私钥匹配", value: matchText(report.keyMatchesCertificate))
-                ForEach(Array(report.certificates.enumerated()), id: \.offset) { entry in
+                ForEach(report.certificates.indices, id: \.self) { index in
+                    let info = report.certificates[index]
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(entry.element.subject)
+                        Text(info.subject)
                             .font(.caption)
-                        Text("签发者 \(entry.element.issuer)")
+                        Text("签发者 \(info.issuer)")
                             .font(.caption2)
                             .foregroundStyle(.secondary)
-                        Text(validityText(entry.element))
+                        Text(validityText(info))
                             .font(.caption2)
-                            .foregroundStyle(entry.element.isValid() ? Color.secondary : Color.red)
+                            .foregroundStyle(info.isValid() ? Color.secondary : Color.red)
                     }
                 }
             } else if let error = model.identity.reportError {
