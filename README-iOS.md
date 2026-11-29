@@ -18,6 +18,7 @@ iOS 版让 **iPhone 自己**扮演 MFi 认证的 GPS 配件，向系统下发定
 | 界面 | Web 控制台 | Web 控制台（WebView） | 原生 SwiftUI |
 | 地图 | Leaflet + OSM/高德 | Leaflet 离线打包 | MapKit |
 | 地点搜索 | — | Photon / Nominatim / 高德 / 百度 / 腾讯 | MapKit 搜索 |
+| 地图图块 | 需联网 | Leaflet 离线打包，图块需联网 | MapKit 自带，不提供离线图块 |
 | 后台 | 原生进程 | 前台服务 | 定位后台模式 |
 
 功能对齐：单点 / 路径模式、GPX 导入（含时间戳回放）、随机偏移 / 随机精度 / 随机高度、定位质量、卫星数、上报周期、收藏、配件身份轮换、MFi 身份检查、多会话、实时日志、坐标基准（WGS-84 / GCJ-02）。
@@ -43,7 +44,7 @@ open ios/iap2loc.xcodeproj
 3. 在 iPhone 模拟器上跑单元测试（协议向量、会话全流程、签名、配置）；
 4. `xcodebuild -sdk iphoneos` 构建 **未签名** IPA，并校验包内不含任何 MFi 材料。
 
-产物是 `iap2loc-ios-unsigned` Artifact 里的 `iap2loc-ios-unsigned.ipa` 与 `SHA256SUMS`。它的签名是空的，需要用 AltStore、Sideloadly 或 TrollStore 之类的方式自签安装；这也是「没有 macOS 和 Xcode 也能拿到可安装包」的路径。
+产物是 `iap2loc-ios-unsigned` Artifact 里的 `iap2loc-ios-unsigned.ipa`（约 0.5 MB）与 `SHA256SUMS`。它的签名是空的，需要用 AltStore、Sideloadly 或 TrollStore 之类的方式自签安装；这也是「没有 macOS 和 Xcode 也能拿到可安装包」的路径。
 
 本地复现 CI 的关键步骤：
 
@@ -109,4 +110,10 @@ xcodebuild -project iap2loc.xcodeproj -scheme iap2loc \
 - `MfiSignerTests`：PKCS#8 解析、DER ↔ r‖s、low-S 归一化、签名验证；
 - `LocationTargetTests` / `AppConfigTests`：抖动只掷一次、路径随时间推进、配置文件往返。
 
-真机相关的部分（端点创建、系统是否采纳）无法在 CI 覆盖，需要按上面的步骤在设备上验证。
+当前分支的 CI 结果：模拟器编译、21 个单元测试、未签名 IPA 打包与内容校验全部通过。
+
+真机相关的部分无法在 CI 覆盖，需要在设备上验证：
+
+1. **端点能否注册**：设置 → 虚拟配件端点 →「查看端点诊断」应列出一组选择器及其类型编码；如果显示 `missing`，说明当前系统的私有接口与实现不一致，需要按诊断结果调整枚举值或方法名。
+2. **探测是否有回显**：启动后日志出现 `marker exchanged` 才算通了；一直停在「连接中」并报「端点未就绪」，可以在设置里关闭端点探测、切换传输组件后再试。
+3. **系统是否采纳**：控制台的「系统当前定位来自本配件」与距离同时满足才算生效。
