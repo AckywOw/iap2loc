@@ -1,0 +1,79 @@
+name: iap2loc
+
+options:
+  bundleIdPrefix: io.github.d1ngtalk
+  createIntermediateGroups: true
+  groupSortPosition: top
+  deploymentTarget:
+    iOS: "16.0"
+
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    SWIFT_STRICT_CONCURRENCY: minimal
+    IPHONEOS_DEPLOYMENT_TARGET: "16.0"
+    ENABLE_BITCODE: NO
+    CLANG_ENABLE_MODULES: YES
+    GCC_WARN_UNUSED_VARIABLE: NO
+
+targets:
+  iap2loc:
+    type: application
+    platform: iOS
+    sources:
+      - path: iap2loc
+        excludes:
+          - "Info.plist"
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.d1ngtalk.iap2loc
+        PRODUCT_NAME: iap2loc
+        PRODUCT_MODULE_NAME: iap2loc
+        INFOPLIST_FILE: iap2loc/Info.plist
+        GENERATE_INFOPLIST_FILE: NO
+        TARGETED_DEVICE_FAMILY: "1,2"
+        MARKETING_VERSION: "0.1.0"
+        CURRENT_PROJECT_VERSION: "1"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        CODE_SIGN_STYLE: Automatic
+        CODE_SIGNING_ALLOWED: NO
+        SUPPORTS_MACCATALYST: NO
+    dependencies:
+      - sdk: Security.framework
+      - sdk: MapKit.framework
+      - sdk: CoreLocation.framework
+      - sdk: CryptoKit.framework
+
+  iap2locTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: iap2locTests
+        excludes:
+          - "Fixtures"
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.d1ngtalk.iap2locTests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_HOST: "$(BUILT_PRODUCTS_DIR)/iap2loc.app/iap2loc"
+        BUNDLE_LOADER: "$(TEST_HOST)"
+        CODE_SIGNING_ALLOWED: NO
+    dependencies:
+      - target: iap2loc
+
+schemes:
+  iap2loc:
+    build:
+      targets:
+        iap2loc: all
+        iap2locTests: [test]
+    run:
+      config: Debug
+    test:
+      config: Debug
+      gatherCoverageData: false
+      targets:
+        - iap2locTests
+    archive:
+      config: Release

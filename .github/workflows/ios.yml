@@ -1,0 +1,167 @@
+name: iOS build, test and package
+
+on:
+  push:
+    branches:
+      - main
+      - 'dev/**'
+      - 'feat/**'
+    paths:
+      - 'ios/**'
+      - 'Protocol/**'
+      - 'android/tools/golden-vectors/**'
+      - 'scripts/generate-ios-project.sh'
+      - '.github/workflows/ios.yml'
+  pull_request:
+    paths:
+      - 'ios/**'
+      - 'Protocol/**'
+      - 'android/tools/golden-vectors/**'
+      - 'scripts/generate-ios-project.sh'
+      - '.github/workflows/ios.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: iap2loc-ios-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DOTNET_NOLOGO: 'true'
+  DOTNET_CLI_TELEMETRY_OPTOUT: 'true'
+  DOTNET_SKIP_FIRST_TIME_EXPERIENCE: 'true'
+
+jobs:
+  build:
+    name: Compile, test and package the IPA
+    runs-on: macos-15
+    timeout-minutes: 50
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Show the toolchain
+        run: |
+          set -euo pipefail
+          xcodebuild -version
+          xcrun simctl list runtimes
+          swift --version
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Install .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      # The Swift port must stay byte-compatible with Protocol/*.cs. Regenerating the reference file
+      # from the current C# sources means a drifting C# protocol fails the Swift tests, not a release.
+      - name: Regenerate the golden vectors from the C# sources
+        run: |
+          set -euo pipefail
+          dotnet run --project android/tools/golden-vectors/GoldenVectors.csproj -c Release -- \
+            vectors ios/iap2locTests/Fixtures/csharp-vectors.json
+          git --no-pager diff --stat -- ios/iap2locTests/Fixtures/csharp-vectors.json || true
+
+      - name: Generate the Xcode project
+        working-directory: ios
+        run: xcodegen generate
+
+      - name: Build for the simulator
+        working-directory: ios
+        run: |
+          set -o pipefail
+          xcodebuild -project iap2loc.xcodeproj -scheme iap2loc -configuration Debug \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO build -quiet
+
+      - name: Pick an available iPhone simulator
+        id: simulator
+        shell: bash
+        run: |
+          set -euo pipefail
+          udid="$(xcrun simctl list devices available -j | python3 -c '
+          import json, sys
+          data = json.load(sys.stdin)["devices"]
+          for runtime in sorted(data, reverse=True):
+              if "iOS" not in runtime:
+                  continue
+              for device in data[runtime]:
+                  if device.get("isAvailable", True) and device["name"].startswith("iPhone"):
+                      print(device["udid"])
+                      raise SystemExit
+          raise SystemExit("no iPhone simulator found")
+          ')"
+          echo "udid=$udid" >> "$GITHUB_OUTPUT"
+          echo "Using simulator $udid"
+
+      - name: Unit tests
+        working-directory: ios
+        run: |
+          set -o pipefail
+          xcodebuild -project iap2loc.xcodeproj -scheme iap2loc -configuration Debug \
+            -destination 'id=${{ steps.simulator.outputs.udid }}' -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO test -quiet
+
+      - name: Build the unsigned IPA
+        working-directory: ios
+        env:
+          RELEASE_TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+        run: |
+          set -euo pipefail
+          version="${RELEASE_TAG#v}"
+          if [ -z "$version" ]; then version="0.0.0-dev+${GITHUB_SHA::7}"; fi
+          xcodebuild -project iap2loc.xcodeproj -scheme iap2loc -configuration Release \
+            -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build-device \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            MARKETING_VERSION="$version" \
+            build -quiet
+          mkdir -p out/Payload
+          cp -R build-device/Build/Products/Release-iphoneos/iap2loc.app out/Payload/
+          (cd out && zip -qry iap2loc-ios-unsigned.ipa Payload)
+          echo "version=$version" >> "$GITHUB_ENV"
+
+      # The public IPA only works with an identity the user imports, so it must never carry MFi
+      # material. Same rule the Android build enforces on the APK.
+      - name: Verify the IPA contents
+        working-directory: ios/out
+        run: |
+          set -euo pipefail
+          entries="$(unzip -Z1 iap2loc-ios-unsigned.ipa)"
+          grep -qx 'Payload/iap2loc.app/iap2loc' <<< "$entries"
+          if grep -Eq '(^|/)(identity\.pk8|certificate\.p7b|identity\.enc|identity\.bin)$|(^|/)offline-mfi/' <<< "$entries"; then
+            echo 'the public IPA must not contain MFi material' >&2
+            grep -E '(identity\.pk8|certificate\.p7b|identity\.enc|identity\.bin|offline-mfi)' <<< "$entries" >&2
+            exit 1
+          fi
+          plutil -extract CFBundleIdentifier raw -o - Payload/iap2loc.app/Info.plist | grep -qx 'io.github.d1ngtalk.iap2loc'
+          plutil -extract CFBundleShortVersionString raw -o - Payload/iap2loc.app/Info.plist
+          lipo -info Payload/iap2loc.app/iap2loc | tee /dev/stderr | grep -q 'arm64'
+          size="$(du -h iap2loc-ios-unsigned.ipa | cut -f1)"
+          echo "IPA size $size"
+          sha256sum iap2loc-ios-unsigned.ipa > SHA256SUMS
+          cat SHA256SUMS
+
+      - name: Upload the IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: iap2loc-ios-unsigned
+          path: |
+            ios/out/iap2loc-ios-unsigned.ipa
+            ios/out/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 30
+          compression-level: 0
+
+      - name: Upload the xcodebuild logs on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: iap2loc-ios-logs
+          path: |
+            ios/**/build/Logs/**/*.xcactivitylog
+          if-no-files-found: ignore
+          retention-days: 7

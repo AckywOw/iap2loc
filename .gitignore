@@ -38,6 +38,16 @@ local.properties
 *.jks
 *.keystore
 
+# iOS (ios/): the project is generated from ios/project.yml by XcodeGen
+ios/iap2loc.xcodeproj/
+ios/build/
+ios/build-*/
+ios/out/
+xcuserdata/
+*.xcuserstate
+DerivedData/
+*.xcresult
+
 # Python script test bytecode
 __pycache__/
 
