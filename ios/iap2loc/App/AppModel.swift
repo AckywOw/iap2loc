@@ -1,8 +1,424 @@
 import Foundation
 import Combine
+import CoreLocation
 
-/// Temporary stand-in for the engine owner; the real implementation lands with the protocol port.
+struct SessionSnapshot: Identifiable {
+    var id: String
+    var label: String
+    var stage: SessionStage
+    var link: String
+    var sent: Int
+    var error: String?
+    var hasIdentity: Bool
+    var identification: IdentificationState?
+    var authenticationFailed: Bool
+    var subscribed: Bool
+    var authenticated: Bool
+}
+
+/// What the editor shows. Text fields keep strings so a half-typed number never moves the target.
+struct TargetDraft {
+    var mode: TargetMode = .point
+    var latitude = "31.2304"
+    var longitude = "121.4737"
+    var altitude = ""
+    var accuracy = ""
+    var speed = ""
+    var bearing = ""
+    var jitter = "0"
+    var jitterAccuracy = false
+    var accuracyMin = "3"
+    var accuracyMax = "12"
+    var jitterAltitude = false
+    var altitudeMin = "5"
+    var altitudeMax = "20"
+    var quality = 1
+    var satellites = 8
+    var rate = 250
+    var pathSpeedKmh = "5"
+    var pathLoop = true
+
+    init() {}
+
+    init(from state: TargetState, rate: Int) {
+        mode = state.mode
+        latitude = String(format: "%.6f", state.latitude)
+        longitude = String(format: "%.6f", state.longitude)
+        altitude = state.altitude.map { String(format: "%.1f", $0) } ?? ""
+        accuracy = state.accuracy.map { String(format: "%.1f", $0) } ?? ""
+        speed = state.speed.map { String(format: "%.2f", $0) } ?? ""
+        bearing = state.bearing.map { String(format: "%.1f", $0) } ?? ""
+        jitter = String(format: "%.0f", state.jitterMeters)
+        jitterAccuracy = state.jitterAccuracy
+        accuracyMin = String(format: "%.1f", state.accuracyMin)
+        accuracyMax = String(format: "%.1f", state.accuracyMax)
+        jitterAltitude = state.jitterAltitude
+        altitudeMin = String(format: "%.1f", state.altitudeMin)
+        altitudeMax = String(format: "%.1f", state.altitudeMax)
+        quality = state.quality
+        satellites = state.satellites
+        self.rate = rate
+        pathSpeedKmh = String(format: "%.1f", state.pathSpeedMps * 3.6)
+        pathLoop = state.pathLoop
+    }
+}
+
+/// The process-wide model: owns the config, the session manager and every piece of UI state the
+/// screens share. Everything here is touched on the main thread.
 @MainActor
 final class AppModel: ObservableObject {
-    @Published var ready = true
+    let settings: AppSettings
+    let identity: IdentityStore
+    let config: AppConfig
+    let manager: SessionManager
+    let reporter: LocationReporter
+
+    @Published var draft = TargetDraft()
+    @Published var route: [RouteVertex] = []
+    @Published var routeDirty = false
+    @Published var target: TargetState
+    @Published var sessions: [SessionSnapshot] = []
+    @Published var favorites: [Favorite] = []
+    @Published var showOnboarding = false
+    @Published var toast: String?
+
+    @Published var endpointAvailable = VirtualAccessory.isAvailable
+    @Published var endpointDiagnostics = VirtualAccessory.diagnostics
+    @Published var placeQuery = ""
+    @Published var places: [Place] = []
+    @Published var searching = false
+    @Published var searchError: String?
+
+    private var refreshTimer: Timer?
+    private var toastWork: DispatchWorkItem?
+    private var homeApplied = false
+    private var userMovedTarget = false
+
+    deinit {
+        refreshTimer?.invalidate()
+    }
+
+    var hasRunningSession: Bool { sessions.contains { $0.stage == .streaming || $0.stage == .waitingSubscription } }
+
+    var targetPoint: GeoPoint {
+        GeoPoint(target.resolvedLatitude, target.resolvedLongitude)
+    }
+
+    var identityWarning: String? { identity.warning }
+
+    var verificationText: String {
+        guard let produced = reporter.producedByAccessory else {
+            return "等待定位数据…"
+        }
+        return produced ? "系统当前定位来自本配件" : "系统当前定位不是本配件"
+    }
+
+    init() {
+        let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
+            ?? URL(fileURLWithPath: NSHomeDirectory())
+
+        let settings = AppSettings()
+        let config = AppConfig.load(documents.appendingPathComponent("iap2loc.json"))
+        let identity = IdentityStore(directory: documents.appendingPathComponent("identity", isDirectory: true))
+
+        self.settings = settings
+        self.config = config
+        self.identity = identity
+        self.manager = SessionManager(latitude: 31.2304, longitude: 121.4737, config: config)
+        self.reporter = LocationReporter()
+        self.target = manager.target.snapshot()
+        self.favorites = config.favoritesSnapshot
+
+        IdentitySource.provider = identity
+        IdentitySource.prime()
+
+        draft = TargetDraft(from: target, rate: settings.defaultRate)
+        config.prepareForRun(localAdapter: nil)
+        showOnboarding = !settings.onboardingDone
+
+        Log.info("iap2loc iOS \(Self.version) 启动")
+        Log.info("虚拟配件端点：\(endpointAvailable ? "可用" : "不可用（\(VirtualAccessory.loadError ?? "未知原因")）")")
+        startRefresh()
+
+    }
+
+    static var version: String {
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0"
+        let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "0"
+        return "\(version) (\(build))"
+    }
+
+    // MARK: - Polling
+
+    private func startRefresh() {
+        let timer = Timer(timeInterval: 0.4, repeats: true) { [weak self] _ in
+            Task { [weak self] in
+                await MainActor.run { self?.refresh() }
+            }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        refreshTimer = timer
+    }
+
+    func refresh() {
+        target = manager.target.snapshot()
+        sessions = manager.list().map { session in
+            SessionSnapshot(
+                id: session.id,
+                label: session.label,
+                stage: session.stage,
+                link: session.linkState,
+                sent: session.sent,
+                error: session.lastError,
+                hasIdentity: session.hasIdentity,
+                identification: session.identification,
+                authenticationFailed: session.authenticationFailed,
+                subscribed: session.subscribed,
+                authenticated: session.authenticated
+            )
+        }
+
+        // Start at the phone's own position, the way the Android build does, until the user moves it.
+        if !homeApplied, !userMovedTarget, let location = reporter.lastLocation {
+            homeApplied = true
+            draft.latitude = String(format: "%.6f", location.coordinate.latitude)
+            draft.longitude = String(format: "%.6f", location.coordinate.longitude)
+            applyDraft(quiet: true)
+        }
+    }
+
+    // MARK: - Sessions
+
+    func startSession() {
+        guard endpointAvailable else {
+            showToast("虚拟配件端点不可用：\(VirtualAccessory.loadError ?? "当前系统不支持")")
+            return
+        }
+
+        let options = settings.virtualAccessoryOptions
+        let component = settings.transportComponent(adapter: config.effectiveProfile.adapterOverride())
+        let profile = config.effectiveProfile
+        let request = RunRequest(
+            label: "虚拟配件 \(sessions.count + 1)",
+            rate: draft.rate,
+            identityDirectory: nil,
+            transportComponent: component,
+            profile: profile,
+            makeTransport: {
+                try VirtualAccessory.makeTransport(options: options)
+            }
+        )
+
+        manager.add(request)
+        if settings.keepAlive { reporter.start() }
+        showToast("正在创建虚拟配件端点…")
+        refreshLater()
+    }
+
+    func stopSession(_ id: String) {
+        manager.remove(id)
+        if sessions.count <= 1 { reporter.stop() }
+        refreshLater()
+    }
+
+    func stopAll() {
+        manager.stopAll()
+        reporter.stop()
+        refreshLater()
+    }
+
+    private func refreshLater() {
+        Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 300_000_000)
+            await MainActor.run { self?.refresh() }
+        }
+    }
+
+    func rotateIdentity() {
+        let profile = manager.rotateIdentity(localAdapter: nil)
+        Log.ok("配件身份已更换：\(profile.serial)，蓝牙地址 \(profile.adapterAddress ?? "本机")")
+        showToast("已更换配件身份：\(profile.serial)")
+    }
+
+    var profile: AccessoryProfile { config.effectiveProfile }
+
+    // MARK: - Target
+
+    func applyDraft(quiet: Bool = false) {
+        guard let latitude = Double(draft.latitude), let longitude = Double(draft.longitude),
+              abs(latitude) <= 90, abs(longitude) <= 180 else {
+            if !quiet { showToast("经纬度格式不正确") }
+            return
+        }
+
+        var update = TargetUpdate()
+        update.mode = draft.mode
+        var point = GeoPoint(latitude, longitude)
+        if settings.datum == "gcj" { point = Gcj02.fromWgs(point) }
+        update.latitude = point.latitude
+        update.longitude = point.longitude
+        update.altitude = optional(draft.altitude)
+        update.accuracy = optional(draft.accuracy)
+        update.speed = optional(draft.speed)
+        update.bearing = optional(draft.bearing)
+        update.jitterMeters = optional(draft.jitter) ?? 0
+        update.jitterAccuracy = draft.jitterAccuracy
+        update.accuracyMin = optional(draft.accuracyMin) ?? 3
+        update.accuracyMax = optional(draft.accuracyMax) ?? 12
+        update.quality = draft.quality
+        update.satellites = draft.satellites
+        update.jitterAltitude = draft.jitterAltitude
+        update.altitudeMin = optional(draft.altitudeMin) ?? 5
+        update.altitudeMax = optional(draft.altitudeMax) ?? 20
+        update.pathSpeedMps = (optional(draft.pathSpeedKmh) ?? 5) / 3.6
+        update.pathLoop = draft.pathLoop
+        if routeDirty { update.route = route }
+
+        manager.applyTarget(update, rate: draft.rate)
+        routeDirty = false
+
+        target = manager.target.snapshot()
+        if draft.mode == .point { userMovedTarget = true }
+        if !quiet { showToast("已应用修改") }
+    }
+
+    /// Used by the map, favorites and place search: everything applies immediately.
+    func setPoint(latitude: Double, longitude: Double, altitude: Double? = nil) {
+        draft.latitude = String(format: "%.6f", latitude)
+        draft.longitude = String(format: "%.6f", longitude)
+        if let altitude { draft.altitude = String(format: "%.1f", altitude) }
+        draft.mode = .point
+        userMovedTarget = true
+        applyDraft(quiet: true)
+    }
+
+    func setMode(_ mode: TargetMode) {
+        draft.mode = mode
+        if mode == .path && route.isEmpty {
+            route = [RouteVertex(GeoPoint(target.latitude, target.longitude))]
+            routeDirty = true
+        }
+        applyDraft(quiet: true)
+    }
+
+    // MARK: - Route
+
+    func addRoutePoint(latitude: Double, longitude: Double) {
+        route.append(RouteVertex(GeoPoint(latitude, longitude)))
+        if route.count > LocationTarget.maxRoutePoints { route.removeFirst() }
+        routeDirty = true
+        draft.mode = .path
+        userMovedTarget = true
+        applyDraft(quiet: true)
+    }
+
+    func removeRoutePoint(at index: Int) {
+        guard route.indices.contains(index) else { return }
+        route.remove(at: index)
+        routeDirty = true
+        applyDraft(quiet: true)
+    }
+
+    func clearRoute() {
+        route.removeAll()
+        routeDirty = true
+        applyDraft(quiet: true)
+    }
+
+    func importGPX(_ url: URL) {
+        do {
+            let vertices = try GPX.parse(url: url)
+            route = vertices
+            routeDirty = true
+            draft.mode = .path
+            userMovedTarget = true
+            applyDraft(quiet: true)
+            showToast("已导入 \(vertices.count) 个路径点")
+            Log.ok("导入 GPX：\(url.lastPathComponent)，\(vertices.count) 个点")
+        } catch {
+            showToast(error.localizedDescription)
+        }
+    }
+
+    func undoRoutePoint() {
+        guard !route.isEmpty else { return }
+        route.removeLast()
+        routeDirty = true
+        applyDraft(quiet: true)
+    }
+
+    // MARK: - Favorites
+
+    func addFavorite(name: String) {
+        guard let latitude = Double(draft.latitude), let longitude = Double(draft.longitude) else {
+            showToast("经纬度格式不正确")
+            return
+        }
+        config.addFavorite(name: name, latitude: latitude, longitude: longitude,
+                           altitude: optional(draft.altitude), accuracy: optional(draft.accuracy))
+        favorites = config.favoritesSnapshot
+        showToast("已收藏")
+    }
+
+    func removeFavorite(_ id: String) {
+        config.removeFavorite(id: id)
+        favorites = config.favoritesSnapshot
+    }
+
+    func useFavorite(_ favorite: Favorite) {
+        setPoint(latitude: favorite.latitude, longitude: favorite.longitude, altitude: favorite.altitude)
+        if let accuracy = favorite.accuracy { draft.accuracy = String(format: "%.1f", accuracy) }
+        applyDraft(quiet: true)
+    }
+
+    // MARK: - Search
+
+    func searchPlaces() {
+        guard !searching else { return }
+        searching = true
+        searchError = nil
+        PlaceSearchService.search(placeQuery, near: GeoPoint(target.latitude, target.longitude)) { [weak self] result in
+            Task { @MainActor in
+                guard let self else { return }
+                self.searching = false
+                switch result {
+                case let .success(places):
+                    self.places = places
+                    if places.isEmpty { self.searchError = "没有找到匹配的地点" }
+                case let .failure(error):
+                    self.searchError = error.localizedDescription
+                    self.places = []
+                }
+            }
+        }
+    }
+
+    func usePlace(_ place: Place) {
+        setPoint(latitude: place.latitude, longitude: place.longitude)
+        placeQuery = place.name
+        places = []
+    }
+
+    // MARK: - Identity
+
+    func refreshIdentity() {
+        identity.refresh()
+        endpointDiagnostics = VirtualAccessory.diagnostics
+    }
+
+    // MARK: - Helpers
+
+    private func optional(_ text: String) -> Double? {
+        let trimmed = text.trimmingCharacters(in: .whitespaces)
+        guard !trimmed.isEmpty else { return nil }
+        return Double(trimmed)
+    }
+
+    func showToast(_ message: String) {
+        toastWork?.cancel()
+        self.toast = message
+        let work = DispatchWorkItem { [weak self] in self?.toast = nil }
+        toastWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.4, execute: work)
+    }
 }

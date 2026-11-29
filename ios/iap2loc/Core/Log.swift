@@ -19,11 +19,11 @@ struct LogLine: Identifiable, Equatable {
 /// The same levels and messages as the desktop build, so logs from both read alike.
 enum Log {
     private static let lock = NSLock()
-    private static let clock: DateFormatter = {
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.dateFormat = "HH:mm:ss.SSS"
-        return formatter
+    /// A Calendar is a value type and safe to read from every thread, unlike DateFormatter.
+    private static let clock: Calendar = {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone.current
+        return calendar
     }()
 
     private static var nextId = 0
@@ -34,7 +34,12 @@ enum Log {
     /// Protocol tracing, off unless the user asks for it in settings.
     static var verbose = false
 
-    static func format(_ date: Date) -> String { clock.string(from: date) }
+    static func format(_ date: Date) -> String {
+        let parts = clock.dateComponents([.hour, .minute, .second, .nanosecond], from: date)
+        return String(format: "%02d:%02d:%02d.%03d",
+                      parts.hour ?? 0, parts.minute ?? 0, parts.second ?? 0,
+                      (parts.nanosecond ?? 0) / 1_000_000)
+    }
 
     static func info(_ message: String) { write("info", message) }
     static func step(_ message: String) { write("step", message) }

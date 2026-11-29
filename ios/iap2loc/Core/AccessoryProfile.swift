@@ -146,7 +146,7 @@ enum Identification {
             case let .bluetooth(adapter):
                 if adapter.count == 6 {
                     parameters.group(17) { group in
-                        group.u16(0, 0) // component id
+                        _ = group.u16(0, 0) // component id
                             .str(1, "blue") // component name
                             .void(2)
                             .param(3, adapter) // local adapter address, raw 6 bytes
@@ -157,7 +157,7 @@ enum Identification {
 
             case .usb:
                 parameters.group(16) { group in
-                    group.u16(0, 0) // component id
+                    _ = group.u16(0, 0) // component id
                         .str(1, "usb") // component name
                         .void(2)
                 }
@@ -165,7 +165,7 @@ enum Identification {
         }
 
         parameters.group(22) { group in
-            group.u16(0, 0)
+            _ = group.u16(0, 0)
                 .str(1, identity.name)
                 .void(17)
                 .void(18)

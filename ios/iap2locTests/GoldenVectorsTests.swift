@@ -17,16 +17,16 @@ final class GoldenVectorsTests: XCTestCase {
     }
 
     func testCsmEncodingMatches() {
-        let encoded = Csm.encode(0x1D01, [Csm.param(0, [1, 2, 3]), Csm.param(5, [])])
-        XCTAssertEqual(encoded.hex, vectors["csm"] as? String)
+        let encoded = Csm.encode(0x1D01, parameters: [Csm.param(0, [1, 2, 3]), Csm.param(5, [])])
+        XCTAssertEqual(encoded.hex, vectors["csm"] as? String ?? "")
     }
 
     func testIdentificationMatches() {
         let adapter: Bytes = [0x3C, 0x22, 0xFB, 0x01, 0x02, 0x03]
         XCTAssertEqual(Identification.build(identity, bluetoothAdapter: adapter).hex,
-                       vectors["identificationWithAdapter"] as? String)
+                       vectors["identificationWithAdapter"] as? String ?? "")
         XCTAssertEqual(Identification.build(identity, bluetoothAdapter: nil).hex,
-                       vectors["identificationWithoutAdapter"] as? String)
+                       vectors["identificationWithoutAdapter"] as? String ?? "")
     }
 
     func testNmeaMatches() throws {
@@ -51,7 +51,7 @@ final class GoldenVectorsTests: XCTestCase {
                 utc: utc
             )
 
-            XCTAssertEqual(encoded, Fixtures.text(testCase, "text"), "NMEA for \(testCase)")
+            XCTAssertEqual(encoded, Fixtures.text(testCase, "text") ?? "", "NMEA for \(testCase)")
         }
     }
 

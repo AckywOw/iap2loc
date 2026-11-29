@@ -128,7 +128,7 @@ final class Iap2Link {
     }
 
     func send(_ messageId: Int, parameters: [Bytes]) {
-        sendRaw(Csm.encode(messageId, parameters), session: Iap2Link.sessionControl)
+        sendRaw(Csm.encode(messageId, parameters: parameters), session: Iap2Link.sessionControl)
     }
 
     /// Best-effort variant used while tearing an accessory down: one attempt, no queuing, no waiting.
@@ -137,7 +137,7 @@ final class Iap2Link {
         defer { gate.unlock() }
         guard state == .normal else { return }
 
-        let data = Csm.encode(messageId, parameters)
+        let data = Csm.encode(messageId, parameters: parameters)
         let chunkSize = max(64, maxLength - 10)
         var offset = 0
         while offset < data.count {

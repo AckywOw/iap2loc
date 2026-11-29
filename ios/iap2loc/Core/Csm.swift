@@ -5,7 +5,7 @@ import Foundation
 enum Csm {
     static let magic = 0x4040
 
-    static func encode(_ messageId: Int, _ parameters: [Bytes]) -> Bytes {
+    static func encode(_ messageId: Int, parameters: [Bytes]) -> Bytes {
         let length = 6 + parameters.reduce(0) { $0 + $1.count }
         var buffer = Bytes(repeating: 0, count: length)
         buffer[0] = 0x40
@@ -27,7 +27,7 @@ enum Csm {
     }
 
     static func encode(_ messageId: Int, _ parameters: Bytes...) -> Bytes {
-        encode(messageId, parameters)
+        encode(messageId, parameters: parameters)
     }
 
     static func param(_ id: Int, _ data: Bytes) -> Bytes {
