@@ -90,6 +90,7 @@ xcodebuild -project iap2loc.xcodeproj -scheme iap2loc \
 - **publish 单独调用**：创建时传 `publish:NO`，再显式 publish，让「端点已建」和「已发布」成为两个可观测状态。
 - **探测序列**：发布后发 `FF 55 02 00 EE 10` 并逐字节比对回显，最多 3 次；收不到就销毁端点并报「端点未就绪」，不硬着头皮握手。
 - **`processIncomingData` 返回 NO 是致命错误**：泵线程随即标记端点失效并断开链路，不原地重试。
+- **探测不是唯一判据**：虚拟端点在某些系统上不回声时，探测默认只记一条告警，iAP2 链路自己会用 15 秒窗口再检测一次，并在失败时报告实际收到的字节数——这比停在「端点未就绪」更有诊断价值。要恢复文档的严格行为，打开设置里的「探测失败即中止」。
 - **单调时钟**：链路超时、退避、推流周期全部用 `mach_absolute_time`，不随用户改时间跳变。
 - **锁顺序**：推流路径先取目标再取订阅锁，最后才调用链路发送，避免与 reader 线程互锁。
 - **退出三步**：降级帧（HDOP 35）→ void 帧（质量 0、状态 V）→ iAP2 RST，再销毁端点，让系统主动丢弃这个源。
@@ -104,7 +105,8 @@ xcodebuild -project iap2loc.xcodeproj -scheme iap2loc \
 | §4 ABI 校验 | `ACCSpecs` + `ACCSignatureMatches`，严格模式默认开启 |
 | §5 建连接 / 建端点 / 发布 | `ACCEndpointOpen`，`publish:NO` + `publishConnectionWithUUID:` |
 | §6 数据通路 | 两对 socketpair + 泵线程 + 三参数 data-out 回调 |
-| §7 端点探测 | `ACCProbe`，三次、逐字节比对 |
+| §7 端点探测 | `ACCProbe`，三次、逐字节比对；失败默认只告警，交给链路自检（可在设置里改为「失败即中止」） |
+| §8 识别 | `Identification.buildVirtual`：只声明定位消息（6=`FFFB`，7=`FFFA/FFFC`）、参数 9=0、组件 16「Location Transport」+ 22「GPS」 |
 | §8 生命周期 | Swift 侧串行队列；`ACCFreeEndpoint` 先停读、再断写、后销毁 |
 
 ## 已知限制
@@ -130,5 +132,8 @@ xcodebuild -project iap2loc.xcodeproj -scheme iap2loc \
 真机相关的部分无法在 CI 覆盖，需要在设备上验证：
 
 1. **端点能否注册**：设置 → 虚拟配件端点 →「查看端点诊断」会逐条列出选择器的期望编码、实际编码和判定；出现 `FAIL` 时，`createConnection` 之前就会停下，不会发送不认识的调用。
-2. **探测是否有回显**：启动后日志出现 `marker exchanged` 才算通了；一直停在「连接中」并报「端点未就绪」，先看「端点诊断」的六个 OK/FAIL，必要时关闭严格 ABI 校验或端点探测再试。
+2. **探测是否有回显**：日志里 `[端点] probe → echoed` 最好；若显示 `no echo`，继续看下一行 iAP2 链路的结论：
+   - `marker exchanged, negotiating` 说明系统其实在回应，只是不回声探测序列；
+   - `iAP2 detect timed out after receiving 0 bytes` 说明端点对系统是“哑”的，先核对枚举值 0/5/4；
+   - `first bytes: …` 会给出系统实际发来的字节，便于对齐。
 3. **系统是否采纳**：控制台的「系统当前定位来自本配件」与距离同时满足才算生效。
