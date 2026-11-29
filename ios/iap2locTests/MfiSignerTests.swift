@@ -28,22 +28,29 @@ final class MfiSignerTests: XCTestCase {
         XCTAssertThrowsError(try signer.signChallenge(Bytes(repeating: 0, count: 20)))
     }
 
-    func testLowSNormalisation() {
-        let order = MfiSigner.p256Order
-        XCTAssertEqual(order.count, 32)
+    /// The P-256 half order, written out here so the test does not borrow the implementation's own
+    /// constant when deciding whether a signature is low-S.
+    private let halfOrder: Bytes = [
+        0x7F, 0xFF, 0xFF, 0xFF, 0x80, 0x00, 0x00, 0x00,
+        0x7F, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF,
+        0xDE, 0x73, 0x7D, 0x56, 0xD3, 0x8B, 0xCF, 0x42,
+        0x79, 0xDC, 0xE5, 0x61, 0x7E, 0x31, 0x92, 0xA8,
+    ]
 
-        // s = n - 1 is above n/2, so the high-S form must flip to n - s = 1.
-        var s = order
-        s[31] = 0x50
-        let high = Array(repeating: 1 as UInt8, count: 32) + s
-        let normalised = MfiSigner.normalizeLowS(high)
-        XCTAssertEqual(normalised.count, 64)
-        XCTAssertEqual(normalised[63], 1)
-        XCTAssertTrue(normalised[32..<63].allSatisfy { $0 == 0 })
+    func testSignaturesAreLowS() throws {
+        let key = P256.Signing.PrivateKey()
+        let signer = try MfiSigner.fromMaterial(pk8: TestKeys.pkcs8(key), certificate: [])
 
-        // An already low S is returned unchanged.
-        let low = Array(repeating: 2 as UInt8, count: 64)
-        XCTAssertEqual(MfiSigner.normalizeLowS(low), low)
+        for round in 0..<8 {
+            var digest = Bytes(repeating: 0, count: 32)
+            for index in digest.indices { digest[index] = UInt8((index * 13 + round * 29) & 0xFF) }
+            let signature = try signer.signChallenge(digest)
+            XCTAssertEqual(signature.count, 64)
+
+            let s = Array(signature[32..<64])
+            XCTAssertFalse(halfOrder.lexicographicallyPrecedes(s), "round \(round) S is high: \(s.hex)")
+            XCTAssertEqual(MfiSigner.normalizeLowS(signature), signature, "normalising twice must not change it")
+        }
     }
 
     func testDerToP1363PadsLeadingZeros() throws {
