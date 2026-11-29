@@ -54,6 +54,10 @@ ACCEndpointRef _Nullable ACCEndpointOpen(NSInteger connectionType,
                                          NSTimeInterval probeTimeout,
                                          NSError *_Nullable *_Nullable error);
 
+/// True when `probe` was enabled and the marker came back byte for byte. The link must then skip
+/// its own Detect: the echo is already consumed (ios-iap2-virtual-endpoint.md §13.2).
+BOOL ACCEndpointProbeEchoed(ACCEndpointRef endpoint);
+
 /// Blocking read with a short internal timeout. >0 bytes read, 0 on timeout, -1 once closed.
 ssize_t ACCEndpointRead(ACCEndpointRef endpoint, void *buffer, size_t length);
 

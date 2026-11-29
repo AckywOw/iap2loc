@@ -4,10 +4,18 @@ import Foundation
 /// socketpair behind the virtual accessory endpoint.
 protocol Transport: AnyObject {
     var describe: String { get }
+    /// True when the transport already exchanged the detect marker on its own (the shim's optional
+    /// probe). The link must then skip Detect and go straight to SYN: a second Detect would wait
+    /// for an echo that was already consumed (ios-iap2-virtual-endpoint.md §13.2).
+    var markerAlreadyExchanged: Bool { get }
     /// Blocks until some bytes arrive. Returns an empty array when the peer closed the stream.
     func read(maxLength: Int) throws -> Bytes
     func write(_ bytes: Bytes) throws
     func close()
+}
+
+extension Transport {
+    var markerAlreadyExchanged: Bool { false }
 }
 
 enum LinkState: String {
@@ -92,6 +100,10 @@ final class Iap2Link {
         self.transport = transport
         self.initiate = initiate
         self.role = role
+        if transport.markerAlreadyExchanged {
+            // The marker is gone from the stream, so Detect has nothing left to wait for.
+            state = .negotiate
+        }
         startTimer()
     }
 
@@ -106,8 +118,14 @@ final class Iap2Link {
         startedAt = Monotonic.millis()
         if initiate {
             do {
-                try writeRaw(Iap2Link.marker)
-                lastMarkerAt = startedAt
+                if state == .detect {
+                    try writeRaw(Iap2Link.marker)
+                    lastMarkerAt = startedAt
+                } else {
+                    // The transport already exchanged the marker; open the negotiation directly.
+                    try sendSync()
+                    lastSyncAt = startedAt
+                }
             } catch {
                 failLocked("transport write failed: \(error.localizedDescription)")
                 gate.unlock()

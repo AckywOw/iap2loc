@@ -83,6 +83,9 @@ enum VirtualAccessory {
 
 /// The socketpair behind a published virtual accessory endpoint, seen as a plain byte stream.
 final class VirtualAccessoryTransport: Transport {
+    /// Set when the shim's probe echoed the detect marker: the link must not run Detect again.
+    let markerAlreadyExchanged: Bool
+
     private let endpoint: ACCEndpointRef
     private let endpointUUID: String
     private let lock = NSLock()
@@ -111,6 +114,7 @@ final class VirtualAccessoryTransport: Transport {
         let short = uuid.isEmpty ? "unknown" : String(uuid.prefix(8))
         self.endpoint = endpoint
         self.endpointUUID = uuid
+        self.markerAlreadyExchanged = ACCEndpointProbeEchoed(endpoint)
         self.describe = "虚拟配件端点 \(short)"
     }
 

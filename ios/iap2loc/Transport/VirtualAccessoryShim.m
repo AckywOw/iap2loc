@@ -304,6 +304,7 @@ struct ACCEndpoint {
     void *pumpThread;
     volatile int closed;
     volatile int sawDataOut;
+    volatile int probeEchoed;
 
     char connectionUUID[64];
     char endpointUUID[64];
@@ -672,6 +673,7 @@ ACCEndpointRef ACCEndpointOpen(NSInteger connectionType,
 
     // Only after the echo does the endpoint count as usable; the iAP2 handshake starts above.
     BOOL echoed = probe ? ACCProbe(endpoint, probeTimeout) : YES;
+    endpoint->probeEchoed = (probe && echoed) ? 1 : 0;
     ACCLog(@"probe → %@", echoed ? @"echoed" : @"no echo");
     if (!echoed && probeRequired) {
         if (error) {
@@ -688,6 +690,10 @@ ACCEndpointRef ACCEndpointOpen(NSInteger connectionType,
 
     ACCLog(@"endpoint ready (%s)", endpoint->endpointUUID);
     return endpoint;
+}
+
+BOOL ACCEndpointProbeEchoed(ACCEndpointRef endpoint) {
+    return endpoint != NULL && endpoint->probeEchoed != 0;
 }
 
 ssize_t ACCEndpointRead(ACCEndpointRef endpoint, void *buffer, size_t length) {

@@ -158,11 +158,14 @@ final class InMemoryTransport: Transport {
     private let incoming: BytePipe
     private let outgoing: BytePipe
     let describe: String
+    let markerAlreadyExchanged: Bool
 
-    init(incoming: BytePipe, outgoing: BytePipe, describe: String) {
+    init(incoming: BytePipe, outgoing: BytePipe, describe: String,
+         markerAlreadyExchanged: Bool = false) {
         self.incoming = incoming
         self.outgoing = outgoing
         self.describe = describe
+        self.markerAlreadyExchanged = markerAlreadyExchanged
     }
 
     func read(maxLength: Int) throws -> Bytes { incoming.read(maxLength: maxLength) }
@@ -177,10 +180,16 @@ final class InMemoryTransport: Transport {
 
 enum Pipe {
     static func pair() -> (Transport, Transport) {
+        pair(markerAlreadyExchanged: false)
+    }
+
+    /// `markerAlreadyExchanged` models a transport whose probe already consumed the detect echo.
+    static func pair(markerAlreadyExchanged: Bool) -> (Transport, Transport) {
         let leftToRight = BytePipe()
         let rightToLeft = BytePipe()
         return (
-            InMemoryTransport(incoming: rightToLeft, outgoing: leftToRight, describe: "memory-a"),
+            InMemoryTransport(incoming: rightToLeft, outgoing: leftToRight,
+                              describe: "memory-a", markerAlreadyExchanged: markerAlreadyExchanged),
             InMemoryTransport(incoming: leftToRight, outgoing: rightToLeft, describe: "memory-b")
         )
     }
