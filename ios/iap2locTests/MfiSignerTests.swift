@@ -41,15 +41,22 @@ final class MfiSignerTests: XCTestCase {
         let key = P256.Signing.PrivateKey()
         let signer = try MfiSigner.fromMaterial(pk8: TestKeys.pkcs8(key), certificate: [])
 
-        for round in 0..<8 {
+        for round in 0..<24 {
             var digest = Bytes(repeating: 0, count: 32)
             for index in digest.indices { digest[index] = UInt8((index * 13 + round * 29) & 0xFF) }
+
+            let der = try signer.signDigestDER(digest)
+            let raw = try MfiSigner.derToP1363(der, width: 32)
+            let rawS = Array(raw[32..<64])
+            XCTAssertFalse(rawS.allSatisfy { $0 == 0 }, "raw S is zero in round \(round): \(der.hex)")
+
             let signature = try signer.signChallenge(digest)
             XCTAssertEqual(signature.count, 64)
-
             let s = Array(signature[32..<64])
-            XCTAssertFalse(halfOrder.lexicographicallyPrecedes(s), "round \(round) S is high: \(s.hex)")
-            XCTAssertEqual(MfiSigner.normalizeLowS(signature), signature, "normalising twice must not change it")
+            XCTAssertFalse(halfOrder.lexicographicallyPrecedes(s),
+                           "round \(round) S is high: raw=\(raw.hex) signed=\(signature.hex)")
+            XCTAssertEqual(signature, MfiSigner.normalizeLowS(raw),
+                           "round \(round) signChallenge and normalizeLowS disagree")
         }
     }
 

@@ -153,11 +153,36 @@ final class MfiSigner {
         guard signature.count == 64 else { return signature }
 
         let s = Array(signature[32..<64])
-        let half = shiftRightOne(p256Order)
-        if compare(s, half) <= 0 { return signature }
+        guard compare(s, halfOrder()) > 0 else { return signature }
 
-        let inverted = subtract(p256Order, s)
-        return Array(signature[0..<32]) + inverted
+        // n - s, inline and fixed at 32 bytes: an ECDSA s is never zero, so a subtraction that
+        // leaves the value untouched means the inputs were wrong, not that the signature is fine.
+        var difference = Bytes(repeating: 0, count: 32)
+        var borrow = 0
+        for index in (0..<32).reversed() {
+            let top = Int(p256Order[index]) - borrow
+            let bottom = Int(s[index])
+            if top >= bottom {
+                difference[index] = UInt8(top - bottom)
+                borrow = 0
+            } else {
+                difference[index] = UInt8(top + 256 - bottom)
+                borrow = 1
+            }
+        }
+        guard difference != p256Order else { return signature }
+        return Array(signature[0..<32]) + difference
+    }
+
+    /// floor(n / 2), computed rather than typed out: one bad nibble here would corrupt every
+    /// signature the accessory sends.
+    private static func halfOrder() -> Bytes {
+        var half = Bytes(repeating: 0, count: 32)
+        for index in 0..<32 {
+            let carry: UInt8 = index > 0 ? (p256Order[index - 1] & 1) << 7 : 0
+            half[index] = (p256Order[index] >> 1) | carry
+        }
+        return half
     }
 
     private static func compare(_ a: Bytes, _ b: Bytes) -> Int {
