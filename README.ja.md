@@ -2,7 +2,7 @@
 
 [中文](README.md) · [English](README.en.md) · **日本語**
 
-**Windows 10/11 x64**、**macOS Apple Silicon (arm64) / Intel (x64)**、**Android 8.0+** に
+**Windows 10/11 x64**、**macOS Apple Silicon (arm64) / Intel (x64)**、**Android 8.0+**、**iOS 16+** に
 対応したクロスプラットフォームの iOS 位置情報変更クライアントです。
 
 iAP2 プロトコルを通じて iOS デバイスへ位置情報（NMEA）を送信し、デバイス管理、
@@ -24,6 +24,7 @@ iOS は複数の位置情報ソースを統合するため、接続に成功し�
 | macOS Apple Silicon | `iap2loc-macos-arm64.dmg`         | macOS の Bluetooth 権限、ペアリング済みデバイス、MFi 認証情報 |
 | macOS Intel         | `iap2loc-macos-x64.dmg`           | macOS の Bluetooth 権限、ペアリング済みデバイス、MFi 認証情報 |
 | Android 8.0+        | `iap2loc-android.apk`             | Bluetooth 搭載の Android スマートフォン、MFi 認証情報。アプリ内に初回ガイドあり（[README-Android.md](README-Android.md)、中国語） |
+| iOS 16+             | `iap2loc-ios-unsigned.ipa`（Actions の成果物） | iPhone 自身が仮想アクセサリとして動作。ペアリングも PC も不要。未署名のため自己署名でインストール（[README-iOS.md](README-iOS.md)、中国語） |
 
 リリースビルドは自己完結型で、通常は別途 .NET をインストールする必要はありません。
 ソースからのビルドには **.NET 10 SDK** が必要です。macOS ビルドは ad-hoc 署名であり、

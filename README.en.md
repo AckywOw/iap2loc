@@ -3,11 +3,13 @@
 [中文](README.md) · **English** · [日本語](README.ja.md)
 
 A cross-platform iOS location changer client for **Windows 10/11 x64**,
-**macOS Apple Silicon (arm64) / Intel (x64)** and **Android 8.0+**.
+**macOS Apple Silicon (arm64) / Intel (x64)**, **Android 8.0+** and **iOS 16+**.
 
 It sends location information (NMEA) to iOS devices over the iAP2
 protocol and provides a local web console for device management,
-map-based location picking, and parameter configuration.
+map-based location picking, and parameter configuration. The Android and
+iOS builds are standalone apps; the iOS one registers a virtual accessory
+inside the iPhone process, so it needs neither Bluetooth pairing nor a computer.
 
 > [!IMPORTANT]  
 > ## Support all versions of iOS 12.X - 27.X
@@ -29,6 +31,7 @@ source](#building-from-source-and-ci).
 | macOS Apple Silicon | `iap2loc-macos-arm64.dmg`         | macOS Bluetooth permission, paired device, MFi credentials |
 | macOS Intel         | `iap2loc-macos-x64.dmg`           | macOS Bluetooth permission, paired device, MFi credentials |
 | Android 8.0+        | `iap2loc-android.apk`             | Android phone with Bluetooth, MFi credentials; guided setup in the app, see [README-Android.md](README-Android.md) (Chinese) |
+| iOS 16+             | `iap2loc-ios-unsigned.ipa` (Actions artifact) | The iPhone itself acts as the accessory; no pairing, no computer. Unsigned, sideload it yourself; see [README-iOS.md](README-iOS.md) (Chinese) |
 
 Release builds are self-contained and normally do not require a separate
 .NET installation; building from source requires the **.NET 10 SDK**.
