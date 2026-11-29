@@ -8,9 +8,7 @@ struct SettingsView: View {
     @State private var showOnboarding = false
     @State private var showHelp = false
     @State private var showDiagnostics = false
-    @State private var adapterDraft = ""
     @State private var randomizeIdentity = true
-    @State private var randomizeAdapter = true
     @State private var advanced = false
     @State private var importMessage: String?
 
@@ -76,9 +74,7 @@ struct SettingsView: View {
     }
 
     private func sync() {
-        adapterDraft = model.profile.adapterAddress ?? ""
         randomizeIdentity = model.config.randomizeIdentity
-        randomizeAdapter = model.config.randomizeAdapter
         model.refreshIdentity()
     }
 
@@ -91,39 +87,20 @@ struct SettingsView: View {
             ValueRow(label: "型号", value: model.profile.model)
             ValueRow(label: "厂商", value: model.profile.manufacturer)
 
-            HStack {
-                Text("上报的蓝牙地址").font(.subheadline)
-                Spacer()
-                TextField("本机（未改写）", text: $adapterDraft)
-                    .multilineTextAlignment(.trailing)
-                    .font(.system(.footnote, design: .monospaced))
-                    .autocorrectionDisabled()
-                    .textInputAutocapitalization(.characters)
-                    .onSubmit {
-                        model.config.update(adapterAddress: adapterDraft)
-                        model.showToast("地址已保存，对之后新建的会话生效")
-                    }
-            }
-
             Toggle("每次启动更换配件身份", isOn: $randomizeIdentity)
                 .onChange(of: randomizeIdentity) { value in
                     model.config.update(randomizeIdentity: value)
                 }
-            Toggle("上报随机蓝牙地址", isOn: $randomizeAdapter)
-                .onChange(of: randomizeAdapter) { value in
-                    model.config.update(randomizeAdapter: value)
-                }
 
             Button {
                 model.rotateIdentity()
-                adapterDraft = model.profile.adapterAddress ?? ""
             } label: {
                 Label("立即更换身份与地址", systemImage: "arrow.triangle.2.circlepath")
             }
         } header: {
             Text("配件身份")
         } footer: {
-            Text("iOS 会按配件记住上次的位置，换一个序列号能避免它沿用旧定位。更换后对之后新建的会话生效。")
+            Text("iOS 会按配件记住上次的位置，换一个序列号能避免它沿用旧定位。更换后对之后新建的会话生效。iOS 只创建虚拟端点，不声明蓝牙地址。")
         }
     }
 
@@ -211,18 +188,14 @@ struct SettingsView: View {
                     .foregroundStyle(model.endpointAvailable ? Color.green : Color.red)
             }
 
-            Picker("传输组件", selection: setting(\.transportComponent)) {
-                Text("USB（16）").tag("usb")
-                Text("蓝牙（17）").tag("bluetooth")
-            }
-
+            Toggle("严格 ABI 校验", isOn: setting(\.strictABI))
             Toggle("端点探测（等待 FF55 回显）", isOn: setting(\.endpointProbe))
 
             DisclosureGroup("高级：私有接口枚举值", isExpanded: $advanced) {
                 Stepper("连接类型 \(model.settings.connectionType)", value: setting(\.connectionType), in: 0...8)
                 Stepper("传输类型 \(model.settings.transportType)", value: setting(\.transportType), in: 0...16)
                 Stepper("协议类型 \(model.settings.protocolType)", value: setting(\.protocolType), in: 0...8)
-                Text("这些整数没有公开文档，随系统版本变化。识别被拒（0x1D03）时先换传输组件，再考虑调整这里。")
+                Text("连接 0 / 传输 5（Generic）/ 协议 4（iAP2）是虚拟端点唯一的组合，没有公开文档且随系统版本变化。createConnection 返回空时先核对这三个数。")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
             }
@@ -236,7 +209,7 @@ struct SettingsView: View {
         } header: {
             Text("虚拟配件端点")
         } footer: {
-            Text("端点通过 CoreAccessories 的私有接口在进程内注册，不经过蓝牙，也不需要系统配对。")
+            Text("端点通过 CoreAccessories 的私有接口在进程内注册，走 Generic 传输，不经过 USB 或蓝牙，也不需要系统配对。识别里声明的 USB 组件（16）只是 iOS 的必填项。")
         }
     }
 

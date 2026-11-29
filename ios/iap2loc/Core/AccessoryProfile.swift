@@ -91,6 +91,10 @@ struct AccessoryProfile: Equatable {
 ///   group 22     the Location component declaration, without it iOS never subscribes
 /// Which transport component the identification declares. iOS rejects the whole identification
 /// (0x1D03) when neither is present, so one of them is mandatory even on a virtual endpoint.
+///
+/// The iOS app only ever uses `.usb`: it keeps a single virtual endpoint and has no Bluetooth or USB
+/// link code. `.bluetooth` stays for byte-parity with the desktop and Android builds, which the
+/// golden-vector tests compare against Protocol/Identification.cs.
 enum AccessoryTransportComponent: Equatable {
     case bluetooth(Bytes)
     case usb

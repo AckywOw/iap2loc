@@ -4,6 +4,13 @@
 //
 //  Dynamic bridge to CoreAccessories. See VirtualAccessoryShim.h for the contract.
 //
+//  Layout, after ios-iap2-virtual-endpoint.md:
+//    control plane  XPC  (sharedClient → createConnection → createEndpoint → publish)
+//    byte plane     two socketpairs (data-out handler writes in, pump thread reads out)
+//    protocol plane iAP2 frames, handled above this file by Iap2Link
+//
+//  iOS only ever uses this virtual endpoint: there is no USB or Bluetooth link here.
+//
 
 #import "VirtualAccessoryShim.h"
 
@@ -26,6 +33,11 @@ static dispatch_once_t gLoadOnce;
 static void *gFramework = NULL;
 static Class gClientClass = Nil;
 static NSString *gLoadError = nil;
+
+static dispatch_once_t gClientOnce;
+static id gClient = nil;
+
+static id ACCSharedClient(void);
 
 static void ACCLoadOnce(void) {
     gFramework = dlopen(kFrameworkPath, RTLD_NOW | RTLD_LOCAL);
@@ -54,48 +66,101 @@ NSString *ACCEndpointLoadError(void) {
     return gLoadError;
 }
 
-/// Scalar encodings the client's methods may use for the enum and BOOL arguments.
-static BOOL ACCIsScalarEncoding(const char *type) {
-    if (type == NULL || type[0] == '\0') { return NO; }
-    return strchr("qQiIBcCsSlL", type[0]) != NULL;
+#pragma mark - Selector contract
+
+/// The runtime encodings this shim calls with. `i` is int (the enums), `B` is BOOL, `@?` a block.
+static NSArray<NSDictionary *> *ACCSpecs(void) {
+    static NSArray<NSDictionary *> *specs;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        specs = @[
+            @{@"name": @"createConnectionWithType:andIdentifier:",
+              @"ret": @"@", @"args": @[@"i", @"@"]},
+            @{@"name": @"createEndpointWithTransportType:andProtocol:andIdentifier:andDataOutHandler:forConnectionWithUUID:publishConnection:",
+              @"ret": @"@", @"args": @[@"i", @"i", @"@", @"@?", @"@", @"B"]},
+            @{@"name": @"publishConnectionWithUUID:",
+              @"ret": @"B", @"args": @[@"@"]},
+            @{@"name": @"processIncomingData:forEndpointWithUUID:",
+              @"ret": @"B", @"args": @[@"@", @"@"]},
+            @{@"name": @"destroyEndpointWithUUID:",
+              @"ret": @"B", @"args": @[@"@"]},
+            @{@"name": @"destroyConnectionWithUUID:",
+              @"ret": @"B", @"args": @[@"@"]},
+        ];
+    });
+    return specs;
 }
 
-static BOOL ACCIsObjectEncoding(const char *type) {
-    return type != NULL && type[0] == '@';
-}
-
-/// Validates an instance method before calling it: existence, argument count and rough types.
-/// A method whose shape is not understood is reported as missing instead of invoked blindly.
-static BOOL ACCValidate(Class cls, NSString *name, NSUInteger argumentCount, BOOL returnsObject) {
-    if (cls == Nil) { return NO; }
+static NSString *ACCEncodingSummary(id object, NSString *name) {
     SEL selector = NSSelectorFromString(name);
-    if (selector == NULL || ![cls instancesRespondToSelector:selector]) { return NO; }
-
-    NSMethodSignature *signature = [cls instanceMethodSignatureForSelector:selector];
-    if (signature == nil) { return NO; }
-    if (signature.numberOfArguments != argumentCount + 2) { return NO; }
-
-    const char *returnType = signature.methodReturnType;
-    if (returnsObject && !ACCIsObjectEncoding(returnType)) { return NO; }
-    if (!returnsObject && !ACCIsScalarEncoding(returnType)) { return NO; }
-    return YES;
-}
-
-static NSString *ACCEncodingSummary(Class cls, NSString *name) {
-    SEL selector = NSSelectorFromString(name);
-    if (cls == Nil || selector == NULL || ![cls instancesRespondToSelector:selector]) {
+    if (object == nil || selector == NULL || ![object respondsToSelector:selector]) {
         return @"missing";
     }
-    NSMethodSignature *signature = [cls instanceMethodSignatureForSelector:selector];
+    NSMethodSignature *signature = [object methodSignatureForSelector:selector];
     if (signature == nil) { return @"no signature"; }
 
-    NSMutableArray<NSString *> *types = [NSMutableArray array];
+    NSMutableArray<NSString *> *arguments = [NSMutableArray array];
     for (NSUInteger index = 2; index < signature.numberOfArguments; index++) {
         const char *type = [signature getArgumentTypeAtIndex:index];
-        [types addObject:[NSString stringWithUTF8String:type ?: "?"]];
+        [arguments addObject:[NSString stringWithUTF8String:type ?: "?"]];
     }
-    return [NSString stringWithFormat:@"%s (%@)", signature.methodReturnType,
-                                      [types componentsJoinedByString:@","]];
+    return [NSString stringWithFormat:@"%s(%@)",
+                                      signature.methodReturnType, [arguments componentsJoinedByString:@","]];
+}
+
+static NSString *ACCExpectedSummary(NSDictionary *spec) {
+    return [NSString stringWithFormat:@"%@(%@)",
+                                      spec[@"ret"], [spec[@"args"] componentsJoinedByString:@","]];
+}
+
+/// Compares the runtime method with the encoding table. Fills `detail` for the diagnostics screen.
+static BOOL ACCSignatureMatches(id object, NSDictionary *spec, NSString **detail) {
+    NSString *name = spec[@"name"];
+    SEL selector = NSSelectorFromString(name);
+    if (object == nil || selector == NULL || ![object respondsToSelector:selector]) {
+        if (detail) { *detail = @"missing"; }
+        return NO;
+    }
+
+    NSMethodSignature *signature = [object methodSignatureForSelector:selector];
+    if (signature == nil) {
+        if (detail) { *detail = @"no signature"; }
+        return NO;
+    }
+
+    const char *expectedReturn = [spec[@"ret"] UTF8String];
+    if (strcmp(signature.methodReturnType, expectedReturn) != 0) {
+        if (detail) {
+            *detail = [NSString stringWithFormat:@"return %s, expected %s",
+                                                 signature.methodReturnType, expectedReturn];
+        }
+        return NO;
+    }
+
+    NSArray<NSString *> *expectedArguments = spec[@"args"];
+    if (signature.numberOfArguments != expectedArguments.count + 2) {
+        if (detail) {
+            *detail = [NSString stringWithFormat:@"%lu arguments, expected %lu",
+                                                 (unsigned long)(signature.numberOfArguments - 2),
+                                                 (unsigned long)expectedArguments.count];
+        }
+        return NO;
+    }
+
+    for (NSUInteger index = 0; index < expectedArguments.count; index++) {
+        const char *actual = [signature getArgumentTypeAtIndex:index + 2];
+        const char *expected = expectedArguments[index].UTF8String;
+        if (actual == NULL || strcmp(actual, expected) != 0) {
+            if (detail) {
+                *detail = [NSString stringWithFormat:@"argument %lu is %s, expected %s",
+                                                     (unsigned long)(index + 1), actual ?: "?", expected];
+            }
+            return NO;
+        }
+    }
+
+    if (detail) { *detail = @"ok"; }
+    return YES;
 }
 
 NSString *ACCEndpointDiagnostics(void) {
@@ -103,21 +168,20 @@ NSString *ACCEndpointDiagnostics(void) {
 
     NSMutableString *text = [NSMutableString string];
     [text appendFormat:@"framework: %@\n", gFramework != NULL ? @"loaded" : (gLoadError ?: @"missing")];
-    [text appendFormat:@"class: %@\n", gClientClass != Nil ? NSStringFromClass(gClientClass) : @"missing"];
+    [text appendFormat:@"class: %@\n\n", gClientClass != Nil ? NSStringFromClass(gClientClass) : @"missing"];
 
-    NSArray<NSString *> *selectors = @[
-        @"sharedClient",
-        @"connectToServer",
-        @"createConnectionWithType:andIdentifier:",
-        @"createEndpointWithTransportType:andProtocol:andIdentifier:andDataOutHandler:forConnectionWithUUID:publishConnection:",
-        @"publishConnectionWithUUID:",
-        @"processIncomingData:forEndpointWithUUID:",
-        @"destroyEndpointWithUUID:",
-        @"destroyConnectionWithUUID:",
-        @"setProperty:forKey:forEndpointWithUUID:",
-    ];
-    for (NSString *name in selectors) {
-        [text appendFormat:@"- %@: %@\n", name, ACCEncodingSummary(gClientClass, name)];
+    id client = ACCSharedClient();
+    [text appendFormat:@"client: %@\n\n", client != nil ? @"available" : @"unavailable"];
+
+    for (NSDictionary *spec in ACCSpecs()) {
+        NSString *detail = nil;
+        BOOL ok = ACCSignatureMatches(client, spec, &detail);
+        [text appendFormat:@"%@ %@\n    expect %@\n    actual %@\n    %@\n",
+                           ok ? @"OK  " : @"FAIL",
+                           spec[@"name"],
+                           ACCExpectedSummary(spec),
+                           ACCEncodingSummary(client, spec[@"name"]),
+                           detail ?: @""];
     }
     return text;
 }
@@ -125,9 +189,13 @@ NSString *ACCEndpointDiagnostics(void) {
 #pragma mark - Dynamic calls
 
 static id ACCSharedClient(void) {
-    SEL selector = NSSelectorFromString(@"sharedClient");
-    if (gClientClass == Nil || ![gClientClass respondsToSelector:selector]) { return nil; }
-    return ((id (*)(id, SEL))objc_msgSend)((id)gClientClass, selector);
+    dispatch_once(&gClientOnce, ^{
+        if (gClientClass == Nil) { return; }
+        SEL selector = NSSelectorFromString(@"sharedClient");
+        if (![gClientClass respondsToSelector:selector]) { return; }
+        gClient = ((id (*)(id, SEL))objc_msgSend)((id)gClientClass, selector);
+    });
+    return gClient;
 }
 
 static void ACCConnectToServerIfNeeded(id client) {
@@ -136,22 +204,28 @@ static void ACCConnectToServerIfNeeded(id client) {
     ((void (*)(id, SEL))objc_msgSend)(client, selector);
 }
 
-static id ACCCreateConnection(id client, NSInteger type, NSString *identifier) {
-    SEL selector = NSSelectorFromString(@"createConnectionWithType:andIdentifier:");
-    return ((id (*)(id, SEL, NSInteger, id))objc_msgSend)(client, selector, type, identifier);
+void ACCEndpointWarmUp(void) {
+    dispatch_once(&gLoadOnce, ^{ ACCLoadOnce(); });
+    id client = ACCSharedClient();
+    if (client != nil) { ACCConnectToServerIfNeeded(client); }
 }
 
-static id ACCCreateEndpoint(id client, NSInteger transportType, NSInteger protocolType,
-                            NSString *identifier, id handler, NSString *connectionUUID, BOOL publish) {
+static NSString *ACCCreateConnection(id client, int type, NSString *identifier) {
+    SEL selector = NSSelectorFromString(@"createConnectionWithType:andIdentifier:");
+    return ((id (*)(id, SEL, int, id))objc_msgSend)(client, selector, type, identifier);
+}
+
+static NSString *ACCCreateEndpoint(id client, int transportType, int protocolType, NSString *identifier,
+                                   id handler, NSString *connectionUUID, BOOL publish) {
     SEL selector = NSSelectorFromString(
         @"createEndpointWithTransportType:andProtocol:andIdentifier:andDataOutHandler:forConnectionWithUUID:publishConnection:");
-    return ((id (*)(id, SEL, NSInteger, NSInteger, id, id, id, BOOL))objc_msgSend)(
+    return ((id (*)(id, SEL, int, int, id, id, id, BOOL))objc_msgSend)(
         client, selector, transportType, protocolType, identifier, handler, connectionUUID, publish);
 }
 
 static BOOL ACCPublishConnection(id client, NSString *uuid) {
     SEL selector = NSSelectorFromString(@"publishConnectionWithUUID:");
-    if (client == nil || ![client respondsToSelector:selector]) { return NO; }
+    if (client == nil || uuid == nil || ![client respondsToSelector:selector]) { return NO; }
     return ((BOOL (*)(id, SEL, id))objc_msgSend)(client, selector, uuid);
 }
 
@@ -182,6 +256,12 @@ static void ACCDestroyConnection(id client, NSString *uuid) {
     }
 }
 
+static NSError *ACCError(NSInteger code, NSString *message) {
+    return [NSError errorWithDomain:@"iap2loc.accessory"
+                               code:code
+                           userInfo:@{NSLocalizedDescriptionKey: message}];
+}
+
 #pragma mark - Endpoint
 
 struct ACCEndpoint {
@@ -192,14 +272,12 @@ struct ACCEndpoint {
 
     void *pumpThread;
     volatile int closed;
-    void *connectionObject; // CFBridgingRetain: the client must keep the connection alive
-    void *endpointObject;
 
     char connectionUUID[64];
     char endpointUUID[64];
 };
 
-static void ACCMakeNonBlockingSignals(int fd) {
+static void ACCConfigureSocket(int fd) {
     int one = 1;
     setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof(one));
     int size = 64 * 1024;
@@ -211,14 +289,16 @@ static void ACCMakeNonBlockingSignals(int fd) {
 
 static BOOL ACCMakeSocketPair(int pair[2]) {
     if (socketpair(AF_UNIX, SOCK_STREAM, 0, pair) != 0) { return NO; }
-    ACCMakeNonBlockingSignals(pair[0]);
-    ACCMakeNonBlockingSignals(pair[1]);
+    ACCConfigureSocket(pair[0]);
+    ACCConfigureSocket(pair[1]);
     return YES;
 }
 
+/// Reads the byte stream the data-out handler wrote and hands it to the system. The endpoint is the
+/// only producer of that stream, so a failed processIncomingData means the endpoint is gone.
 static void *ACCPumpMain(void *context) {
     ACCEndpointRef endpoint = (ACCEndpointRef)context;
-    uint8_t buffer[16384];
+    uint8_t buffer[8192];
 
     while (!endpoint->closed) {
         ssize_t count = recv(endpoint->toSystemRead, buffer, sizeof(buffer), 0);
@@ -231,24 +311,30 @@ static void *ACCPumpMain(void *context) {
         @autoreleasepool {
             NSData *data = [NSData dataWithBytes:buffer length:(NSUInteger)count];
             id client = ACCSharedClient();
-            ACCProcessIncoming(client, data, [NSString stringWithUTF8String:endpoint->endpointUUID]);
+            if (!ACCProcessIncoming(client, data, [NSString stringWithUTF8String:endpoint->endpointUUID])) {
+                endpoint->closed = 1;
+                shutdown(endpoint->linkWrite, SHUT_RDWR);
+                break;
+            }
         }
     }
     return NULL;
 }
 
-/// Waits for the detect sequence to come back. Reading consumes the echo, so each attempt sends a
-/// fresh marker; three attempts cover a slow XPC round trip.
+/// Writes the detect sequence and waits for the system to echo it byte for byte. Three attempts,
+/// because the XPC round trip can be slow right after publish.
 static BOOL ACCProbe(ACCEndpointRef endpoint, NSTimeInterval timeout) {
-    static const uint8_t marker[6] = {0xFF, 0x55, 0x02, 0x00, 0xEE, 0x10};
+    static const uint8_t probe[6] = {0xFF, 0x55, 0x02, 0x00, 0xEE, 0x10};
 
     for (int attempt = 0; attempt < 3; attempt++) {
         if (endpoint->closed) { return NO; }
-        ssize_t sent = send(endpoint->linkWrite, marker, sizeof(marker), 0);
-        if (sent != (ssize_t)sizeof(marker)) { return NO; }
+        if (!ACCEndpointWrite(endpoint, probe, sizeof(probe))) { return NO; }
 
+        uint8_t echo[sizeof(probe)];
+        size_t got = 0;
         NSDate *deadline = [NSDate dateWithTimeIntervalSinceNow:timeout];
-        while ([deadline timeIntervalSinceNow] > 0) {
+
+        while (got < sizeof(echo) && [deadline timeIntervalSinceNow] > 0) {
             fd_set readable;
             FD_ZERO(&readable);
             FD_SET(endpoint->fromSystemRead, &readable);
@@ -260,14 +346,17 @@ static BOOL ACCProbe(ACCEndpointRef endpoint, NSTimeInterval timeout) {
             }
             if (ready == 0) { continue; }
 
-            uint8_t buffer[256];
-            ssize_t count = recv(endpoint->fromSystemRead, buffer, sizeof(buffer), 0);
-            if (count <= 0) { return NO; }
-
-            for (ssize_t index = 0; index + (ssize_t)sizeof(marker) <= count; index++) {
-                if (memcmp(buffer + index, marker, sizeof(marker)) == 0) { return YES; }
+            ssize_t count = recv(endpoint->fromSystemRead, echo + got, sizeof(echo) - got, 0);
+            if (count > 0) {
+                got += (size_t)count;
+                continue;
             }
+            if (count == 0) { return NO; }
+            if (errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK) { continue; }
+            return NO;
         }
+
+        if (got == sizeof(echo) && memcmp(echo, probe, sizeof(probe)) == 0) { return YES; }
     }
     return NO;
 }
@@ -276,18 +365,17 @@ static void ACCFreeEndpoint(ACCEndpointRef endpoint) {
     if (endpoint == NULL) { return; }
 
     endpoint->closed = 1;
+
+    // The data-out handler checks `closed` before touching anything; marking it here, before the
+    // system objects go away, keeps a late callback from writing into a channel we are tearing down.
+    // Order matters: wake the pump first, join it, then let the system drop its objects, and only
+    // then close the descriptors it may still be writing to.
     if (endpoint->toSystemRead >= 0) { shutdown(endpoint->toSystemRead, SHUT_RDWR); }
     if (endpoint->fromSystemWrite >= 0) { shutdown(endpoint->fromSystemWrite, SHUT_RDWR); }
 
     if (endpoint->pumpThread != NULL) {
         pthread_join((pthread_t)endpoint->pumpThread, NULL);
         endpoint->pumpThread = NULL;
-    }
-
-    int descriptors[4] = {endpoint->linkWrite, endpoint->toSystemRead,
-                          endpoint->fromSystemRead, endpoint->fromSystemWrite};
-    for (int index = 0; index < 4; index++) {
-        if (descriptors[index] >= 0) { close(descriptors[index]); }
     }
 
     id client = ACCSharedClient();
@@ -298,13 +386,10 @@ static void ACCFreeEndpoint(ACCEndpointRef endpoint) {
         ACCDestroyConnection(client, [NSString stringWithUTF8String:endpoint->connectionUUID]);
     }
 
-    if (endpoint->endpointObject != NULL) {
-        CFBridgingRelease(endpoint->endpointObject);
-        endpoint->endpointObject = NULL;
-    }
-    if (endpoint->connectionObject != NULL) {
-        CFBridgingRelease(endpoint->connectionObject);
-        endpoint->connectionObject = NULL;
+    int descriptors[4] = {endpoint->linkWrite, endpoint->toSystemRead,
+                          endpoint->fromSystemRead, endpoint->fromSystemWrite};
+    for (int index = 0; index < 4; index++) {
+        if (descriptors[index] >= 0) { close(descriptors[index]); }
     }
 
     free(endpoint);
@@ -313,157 +398,136 @@ static void ACCFreeEndpoint(ACCEndpointRef endpoint) {
 ACCEndpointRef ACCEndpointOpen(NSInteger connectionType,
                                NSInteger transportType,
                                NSInteger protocolType,
+                               BOOL strictSignature,
                                BOOL probe,
                                NSTimeInterval probeTimeout,
                                NSError **error) {
     if (!ACCEndpointAvailable()) {
-        if (error) {
-            *error = [NSError errorWithDomain:@"iap2loc.accessory"
-                                         code:1
-                                     userInfo:@{NSLocalizedDescriptionKey: ACCEndpointLoadError() ?: @"CoreAccessories 不可用"}];
-        }
+        if (error) { *error = ACCError(1, ACCEndpointLoadError() ?: @"CoreAccessories 不可用"); }
         return NULL;
     }
 
     id client = ACCSharedClient();
     if (client == nil) {
-        if (error) {
-            *error = [NSError errorWithDomain:@"iap2loc.accessory"
-                                         code:2
-                                     userInfo:@{NSLocalizedDescriptionKey: @"ACCTransportClient.sharedClient 不可用"}];
-        }
+        if (error) { *error = ACCError(2, @"ACCTransportClient.sharedClient 不可用"); }
         return NULL;
     }
 
-    // Validate every selector this path needs before any of them is called: a missing or reshaped
-    // method must surface as "not supported by this system", never as an unrecognized selector.
-    NSArray<NSArray *> *requirements = @[
-        @[@"createConnectionWithType:andIdentifier:", @2, @YES],
-        @[@"createEndpointWithTransportType:andProtocol:andIdentifier:andDataOutHandler:forConnectionWithUUID:publishConnection:", @6, @YES],
-        @[@"processIncomingData:forEndpointWithUUID:", @2, @NO],
-        @[@"destroyEndpointWithUUID:", @1, @NO],
-        @[@"destroyConnectionWithUUID:", @1, @NO],
-    ];
-    for (NSArray *requirement in requirements) {
-        NSString *name = requirement[0];
-        NSUInteger count = [requirement[1] unsignedIntegerValue];
-        BOOL returnsObject = [requirement[2] boolValue];
-        if (!ACCValidate(gClientClass, name, count, returnsObject)) {
-            if (error) {
-                *error = [NSError errorWithDomain:@"iap2loc.accessory"
-                                             code:8
-                                         userInfo:@{NSLocalizedDescriptionKey:
-                                                        [NSString stringWithFormat:@"当前系统不支持 %@（方法签名不匹配）", name]}];
+    // The ABI gate: never send a message whose shape is not understood.
+    for (NSDictionary *spec in ACCSpecs()) {
+        NSString *detail = nil;
+        if (strictSignature) {
+            if (!ACCSignatureMatches(client, spec, &detail)) {
+                if (error) {
+                    *error = ACCError(3, [NSString stringWithFormat:@"当前系统不支持 %@（%@；实际 %@）",
+                                                                    spec[@"name"], detail,
+                                                                    ACCEncodingSummary(client, spec[@"name"])]);
+                }
+                return NULL;
             }
-            return NULL;
+        } else {
+            SEL selector = NSSelectorFromString(spec[@"name"]);
+            if (![client respondsToSelector:selector]) {
+                if (error) {
+                    *error = ACCError(4, [NSString stringWithFormat:@"当前系统缺少 %@", spec[@"name"]]);
+                }
+                return NULL;
+            }
         }
     }
 
     ACCConnectToServerIfNeeded(client);
-
-    ACCEndpointRef endpoint = calloc(1, sizeof(struct ACCEndpoint));
-    endpoint->linkWrite = -1;
-    endpoint->toSystemRead = -1;
-    endpoint->fromSystemRead = -1;
-    endpoint->fromSystemWrite = -1;
 
     int outbound[2] = {-1, -1};
     int inbound[2] = {-1, -1};
     if (!ACCMakeSocketPair(outbound) || !ACCMakeSocketPair(inbound)) {
         if (outbound[0] >= 0) { close(outbound[0]); }
         if (outbound[1] >= 0) { close(outbound[1]); }
-        if (error) {
-            *error = [NSError errorWithDomain:@"iap2loc.accessory"
-                                         code:3
-                                     userInfo:@{NSLocalizedDescriptionKey: @"socketpair 创建失败"}];
-        }
-        free(endpoint);
+        if (error) { *error = ACCError(5, @"socketpair 创建失败"); }
         return NULL;
     }
+
+    ACCEndpointRef endpoint = calloc(1, sizeof(struct ACCEndpoint));
     endpoint->linkWrite = outbound[1];
     endpoint->toSystemRead = outbound[0];
     endpoint->fromSystemRead = inbound[0];
     endpoint->fromSystemWrite = inbound[1];
 
-    NSString *connectionUUID = [[NSUUID UUID] UUIDString];
-    NSString *endpointUUID = [[NSUUID UUID] UUIDString];
-    strlcpy(endpoint->connectionUUID, connectionUUID.UTF8String, sizeof(endpoint->connectionUUID));
-    strlcpy(endpoint->endpointUUID, endpointUUID.UTF8String, sizeof(endpoint->endpointUUID));
+    // A fresh identifier on every creation: the system book-keeps by UUID and a reused value can
+    // resolve to an object that was already destroyed.
+    NSString *identifier = [@"virtual." stringByAppendingString:[NSUUID UUID].UUIDString];
 
-    id connection = ACCCreateConnection(client, connectionType, connectionUUID);
-    if (connection != nil) {
-        endpoint->connectionObject = (void *)CFBridgingRetain(connection);
-    }
-    if (connection == nil) {
+    NSString *connectionUUID = ACCCreateConnection(client, (int)connectionType, identifier);
+    if (connectionUUID == nil) {
         if (error) {
-            *error = [NSError errorWithDomain:@"iap2loc.accessory"
-                                         code:4
-                                     userInfo:@{NSLocalizedDescriptionKey: @"createConnection 返回空"}];
+            *error = ACCError(6, @"createConnection 返回空：连接类型枚举值不对，或系统拒绝了本进程");
         }
         ACCFreeEndpoint(endpoint);
         return NULL;
     }
+    strlcpy(endpoint->connectionUUID, connectionUUID.UTF8String, sizeof(endpoint->connectionUUID));
 
-    __block ACCEndpointRef handlerEndpoint = endpoint;
-    void (^dataOut)(NSData *, NSString *) = ^(NSData *data, NSString *uuid) {
+    ACCEndpointRef handlerEndpoint = endpoint;
+    // The system calls this on its own queue with (connection, endpoint, data). Keep it to a single
+    // non-blocking send: no parsing, no locks around IO, no UI.
+    void (^dataOut)(NSString *, NSString *, NSData *) = ^(NSString *connection, NSString *endpointUUID, NSData *data) {
         ACCEndpointRef target = handlerEndpoint;
-        if (target == NULL || target->closed || data.length == 0) { return; }
+        if (target == NULL || target->closed) { return; }
+        if (![data isKindOfClass:[NSData class]] || data.length == 0) { return; }
+
         const uint8_t *bytes = (const uint8_t *)data.bytes;
         size_t remaining = (size_t)data.length;
         while (remaining > 0) {
             ssize_t written = send(target->fromSystemWrite, bytes, remaining, 0);
-            if (written <= 0) {
-                if (errno == EINTR) { continue; }
-                break;
+            if (written > 0) {
+                bytes += written;
+                remaining -= (size_t)written;
+                continue;
             }
-            bytes += written;
-            remaining -= (size_t)written;
+            if (written < 0 && errno == EINTR) { continue; }
+            target->closed = 1;
+            shutdown(target->linkWrite, SHUT_RDWR);
+            break;
         }
     };
 
-    id created = ACCCreateEndpoint(client, transportType, protocolType, endpointUUID,
-                                   dataOut, connectionUUID, YES);
-    if (created != nil) {
-        endpoint->endpointObject = (void *)CFBridgingRetain(created);
-    }
-    if (created == nil) {
+    // publish:NO, then publish explicitly: "created" and "published" stay two observable states,
+    // which is what the failure table needs to tell apart.
+    NSString *endpointUUID = ACCCreateEndpoint(client, (int)transportType, (int)protocolType,
+                                               identifier, dataOut, connectionUUID, NO);
+    if (endpointUUID == nil) {
         if (error) {
-            *error = [NSError errorWithDomain:@"iap2loc.accessory"
-                                         code:5
-                                     userInfo:@{NSLocalizedDescriptionKey: @"createEndpoint 返回空"}];
+            *error = ACCError(7, @"createEndpoint 返回空：传输类型或协议号不对");
         }
-        handlerEndpoint = NULL;
+        ACCFreeEndpoint(endpoint);
+        return NULL;
+    }
+    strlcpy(endpoint->endpointUUID, endpointUUID.UTF8String, sizeof(endpoint->endpointUUID));
+
+    if (!ACCPublishConnection(client, connectionUUID)) {
+        if (error) {
+            *error = ACCError(8, @"publishConnection 失败：UUID 重复、端点非法或连接已被回收");
+        }
         ACCFreeEndpoint(endpoint);
         return NULL;
     }
 
-    // publishConnection is redundant when the create call already published, but older systems
-    // expect the explicit call; both are harmless.
-    ACCPublishConnection(client, connectionUUID);
+    // Only after the echo does the endpoint count as usable; the iAP2 handshake starts above.
+    if (probe && !ACCProbe(endpoint, probeTimeout)) {
+        if (error) {
+            *error = ACCError(9, @"端点未就绪：没有收到 iAP2 探测序列（FF 55 02 00 EE 10）的回显");
+        }
+        ACCFreeEndpoint(endpoint);
+        return NULL;
+    }
 
     pthread_t thread;
     if (pthread_create(&thread, NULL, ACCPumpMain, endpoint) != 0) {
-        if (error) {
-            *error = [NSError errorWithDomain:@"iap2loc.accessory"
-                                         code:6
-                                     userInfo:@{NSLocalizedDescriptionKey: @"无法启动端点泵线程"}];
-        }
-        handlerEndpoint = NULL;
+        if (error) { *error = ACCError(10, @"无法启动端点泵线程"); }
         ACCFreeEndpoint(endpoint);
         return NULL;
     }
     endpoint->pumpThread = (void *)thread;
-    handlerEndpoint = NULL;
-
-    if (probe && !ACCProbe(endpoint, probeTimeout)) {
-        if (error) {
-            *error = [NSError errorWithDomain:@"iap2loc.accessory"
-                                         code:7
-                                     userInfo:@{NSLocalizedDescriptionKey: @"端点未就绪：没有收到 iAP2 探测序列的回显"}];
-        }
-        ACCFreeEndpoint(endpoint);
-        return NULL;
-    }
 
     return endpoint;
 }
@@ -477,7 +541,7 @@ ssize_t ACCEndpointRead(ACCEndpointRef endpoint, void *buffer, size_t length) {
     struct timeval slice = {0, 100000};
     int ready = select(endpoint->fromSystemRead + 1, &readable, NULL, NULL, &slice);
     if (ready < 0) { return errno == EINTR ? 0 : -1; }
-    if (ready == 0) { return 0; }
+    if (ready == 0) { return endpoint->closed ? -1 : 0; }
 
     ssize_t count = recv(endpoint->fromSystemRead, buffer, length, 0);
     if (count == 0) { return -1; }

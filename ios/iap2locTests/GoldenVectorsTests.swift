@@ -29,6 +29,20 @@ final class GoldenVectorsTests: XCTestCase {
                        vectors["identificationWithoutAdapter"] as? String ?? "")
     }
 
+    func testTheVirtualEndpointDeclaresUsbAndNeverBluetooth() throws {
+        let payload = Identification.build(identity, component: .usb)
+        let parameters = try Csm.parseParams(payload, start: 0, count: payload.count)
+
+        let usb = try XCTUnwrap(parameters[16], "component 16 is mandatory for iOS")
+        XCTAssertNil(parameters[17], "iOS has no Bluetooth link, so 17 must never be declared")
+        XCTAssertNotNil(parameters[22], "the location component is what makes iOS subscribe")
+
+        let nested = try Csm.parseParams(usb, start: 0, count: usb.count)
+        XCTAssertEqual(nested[0], [0, 0])
+        let name = try XCTUnwrap(nested[1])
+        XCTAssertEqual(String(bytes: name.dropLast(), encoding: .utf8), "usb")
+    }
+
     func testNmeaMatches() throws {
         let formatter = ISO8601DateFormatter()
         formatter.formatOptions = [.withInternetDateTime]

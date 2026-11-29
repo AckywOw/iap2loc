@@ -133,8 +133,15 @@ final class AppModel: ObservableObject {
         IdentitySource.prime()
 
         draft = TargetDraft(from: target, rate: settings.defaultRate)
+
+        // The virtual endpoint never declares a Bluetooth transport, so the reported adapter address
+        // is meaningless here: keep it out of the profile and out of iap2loc.json.
+        config.useAdapterOverride = false
         config.prepareForRun(localAdapter: nil)
         showOnboarding = !settings.onboardingDone
+
+        // Resolve the private client off the main thread: sharedClient opens the XPC connection.
+        DispatchQueue.global(qos: .utility).async { VirtualAccessory.warmUp() }
 
         Log.info("iap2loc iOS \(Self.version) 启动")
         Log.info("虚拟配件端点：\(endpointAvailable ? "可用" : "不可用（\(VirtualAccessory.loadError ?? "未知原因")）")")
@@ -196,13 +203,14 @@ final class AppModel: ObservableObject {
         }
 
         let options = settings.virtualAccessoryOptions
-        let component = settings.transportComponent(adapter: config.effectiveProfile.adapterOverride())
+        // iOS only has the virtual endpoint, so the identification always declares the USB
+        // component: iOS rejects 0x1D01 when neither 16 nor 17 is present.
         let profile = config.effectiveProfile
         let request = RunRequest(
             label: "虚拟配件 \(sessions.count + 1)",
             rate: draft.rate,
             identityDirectory: nil,
-            transportComponent: component,
+            transportComponent: .usb,
             profile: profile,
             makeTransport: {
                 try VirtualAccessory.makeTransport(options: options)
@@ -236,7 +244,7 @@ final class AppModel: ObservableObject {
 
     func rotateIdentity() {
         let profile = manager.rotateIdentity(localAdapter: nil)
-        Log.ok("配件身份已更换：\(profile.serial)，蓝牙地址 \(profile.adapterAddress ?? "本机")")
+        Log.ok("配件身份已更换：\(profile.serial)")
         showToast("已更换配件身份：\(profile.serial)")
     }
 

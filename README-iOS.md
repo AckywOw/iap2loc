@@ -13,7 +13,7 @@ iOS 版让 **iPhone 自己**扮演 MFi 认证的 GPS 配件，向系统下发定
 
 | | Windows / macOS | Android | iOS |
 | --- | --- | --- | --- |
-| 配件形态 | 蓝牙 RFCOMM | 蓝牙 RFCOMM | 进程内虚拟端点（CoreAccessories） |
+| 配件形态 | 蓝牙 RFCOMM | 蓝牙 RFCOMM | 进程内虚拟端点（CoreAccessories，Generic 传输 5 + iAP2 协议 4） |
 | 是否需要配对 | 系统蓝牙配对 | 系统蓝牙配对 | 不需要，端点发布即被识别 |
 | 界面 | Web 控制台 | Web 控制台（WebView） | 原生 SwiftUI |
 | 地图 | Leaflet + OSM/高德 | Leaflet 离线打包 | MapKit |
@@ -76,21 +76,36 @@ xcodebuild -project iap2loc.xcodeproj -scheme iap2loc \
 
 | 层 | 位置 | 说明 |
 | --- | --- | --- |
-| 私有接口桥 | `ios/iap2loc/Transport/VirtualAccessoryShim.{h,m}` | `dlopen` CoreAccessories，校验选择器与参数个数，创建连接/端点、发布、泵线程、探测与销毁 |
-| 传输 | `ios/iap2loc/Transport/VirtualAccessory.swift` | 两对 `socketpair`（出站由泵线程送 `processIncomingData:`，入站由 data-out 回调写入），`SO_NOSIGPIPE`、写超时、64 KB 缓冲 |
+| 私有接口桥 | `ios/iap2loc/Transport/VirtualAccessoryShim.{h,m}` | `dlopen` CoreAccessories，先比对六条选择器的 `NSMethodSignature`，再建连接/端点（`publish:NO`）→ 单独 publish → 探测 → 泵线程 → 销毁 |
+| 传输 | `ios/iap2loc/Transport/VirtualAccessory.swift` | 两对 `socketpair`（出站由泵线程送 `processIncomingData:`，入站由三参数 data-out 回调 `(conn, endpoint, data)` 写入），`SO_NOSIGPIPE`、写超时、64 KB 缓冲 |
 | 协议 | `ios/iap2loc/Core/*.swift` | `Iap2Link`、`Csm`、`Identification`、`MfiSigner`、`Nmea`、`RoutePath`、`LocationTarget`、`LocationSession` 等，逐行对照 `Protocol/*.cs` |
 | 应用 | `ios/iap2loc/App/*` | 配置、身份仓库、会话管理、GPX、地点搜索、定位校验 |
 | 界面 | `ios/iap2loc/UI/*` | SwiftUI：控制台、地图、路径、收藏、日志、设置、引导、帮助 |
 
 几个容易踩的点，代码里都有注释：
 
-- **方法签名校验**：类名、选择器、参数个数、返回类型先校验再调用；不匹配时报「当前系统不支持」而不是 `unrecognized selector`。
-- **枚举值是经验值**：连接类型 0（虚拟）、传输类型 5（通用）、协议 4（iAP2）没有公开文档，设置里可以改。
-- **传输组件必填**：识别里缺少 16/17 会被 `0x1D03` 拒绝；虚拟端点默认声明 USB（16），可切到蓝牙（17）。
-- **探测序列**：发布后发 `FF 55 02 00 EE 10` 等原样回显，最多 3 次；收不到就销毁端点并报「端点未就绪」。
+- **方法签名校验**：按文档给定的编码逐项比对（返回 `@`/`B`，参数 `i`/`@`/`@?`/`B`），不匹配时报「当前系统不支持」而不是 `unrecognized selector`；设置里可关闭严格模式，只校验选择器存在。
+- **枚举值是经验值**：连接类型 0（虚拟）、传输类型 5（Generic）、协议 4（iAP2）没有公开文档，设置里可以改。文档明确虚拟端点**不能填 USB/蓝牙传输类型**。
+- **只有虚拟链路**：iOS 版不实现 USB 或蓝牙链路，识别里固定声明 USB 组件（16）只为满足 iOS 的必填项，从不声明组件 17。
+- **publish 单独调用**：创建时传 `publish:NO`，再显式 publish，让「端点已建」和「已发布」成为两个可观测状态。
+- **探测序列**：发布后发 `FF 55 02 00 EE 10` 并逐字节比对回显，最多 3 次；收不到就销毁端点并报「端点未就绪」，不硬着头皮握手。
+- **`processIncomingData` 返回 NO 是致命错误**：泵线程随即标记端点失效并断开链路，不原地重试。
 - **单调时钟**：链路超时、退避、推流周期全部用 `mach_absolute_time`，不随用户改时间跳变。
 - **锁顺序**：推流路径先取目标再取订阅锁，最后才调用链路发送，避免与 reader 线程互锁。
 - **退出三步**：降级帧（HDOP 35）→ void 帧（质量 0、状态 V）→ iAP2 RST，再销毁端点，让系统主动丢弃这个源。
+
+## 与实现文档的对应
+
+端点层按 `ios-iap2-virtual-endpoint.md` 实现，逐项对应：
+
+| 文档 | 代码 |
+|---|---|
+| §3 动态加载 / 预热 `sharedClient` | `ACCLoadOnce`、`ACCEndpointWarmUp`（启动时在后台预热） |
+| §4 ABI 校验 | `ACCSpecs` + `ACCSignatureMatches`，严格模式默认开启 |
+| §5 建连接 / 建端点 / 发布 | `ACCEndpointOpen`，`publish:NO` + `publishConnectionWithUUID:` |
+| §6 数据通路 | 两对 socketpair + 泵线程 + 三参数 data-out 回调 |
+| §7 端点探测 | `ACCProbe`，三次、逐字节比对 |
+| §8 生命周期 | Swift 侧串行队列；`ACCFreeEndpoint` 先停读、再断写、后销毁 |
 
 ## 已知限制
 
@@ -114,6 +129,6 @@ xcodebuild -project iap2loc.xcodeproj -scheme iap2loc \
 
 真机相关的部分无法在 CI 覆盖，需要在设备上验证：
 
-1. **端点能否注册**：设置 → 虚拟配件端点 →「查看端点诊断」应列出一组选择器及其类型编码；如果显示 `missing`，说明当前系统的私有接口与实现不一致，需要按诊断结果调整枚举值或方法名。
-2. **探测是否有回显**：启动后日志出现 `marker exchanged` 才算通了；一直停在「连接中」并报「端点未就绪」，可以在设置里关闭端点探测、切换传输组件后再试。
+1. **端点能否注册**：设置 → 虚拟配件端点 →「查看端点诊断」会逐条列出选择器的期望编码、实际编码和判定；出现 `FAIL` 时，`createConnection` 之前就会停下，不会发送不认识的调用。
+2. **探测是否有回显**：启动后日志出现 `marker exchanged` 才算通了；一直停在「连接中」并报「端点未就绪」，先看「端点诊断」的六个 OK/FAIL，必要时关闭严格 ABI 校验或端点探测再试。
 3. **系统是否采纳**：控制台的「系统当前定位来自本配件」与距离同时满足才算生效。

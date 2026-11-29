@@ -77,7 +77,7 @@ struct OnboardingView: View {
             VStack(alignment: .leading, spacing: 12) {
                 step(1, "注册端点", "向 CoreAccessories 申请一个虚拟连接和端点，发布后系统把它当成待识别配件。")
                 step(2, "链路握手", "在 socketpair 上跑 iAP2 链路层：探测序列、速率协商、序号与重传。")
-                step(3, "识别", "回复 0x1D01，声明蓝牙/USB 传输组件与定位组件；缺一项就会被 0x1D03 拒绝。")
+                step(3, "识别", "回复 0x1D01，声明 USB 传输组件与定位组件；缺一项就会被 0x1D03 拒绝。iOS 版没有蓝牙链路，组件 17 不使用。")
                 step(4, "认证", "用导入的 P-256 私钥应答 MFi-v3 挑战，签名是 64 字节 r‖s。")
                 step(5, "推流", "手机订阅 0xFFFA 后，按周期下发 0xFFFB，里面是 GGA/RMC 语句。")
                 step(6, "采纳", "系统把 NMEA 交给 locationd；必要时关闭再打开定位服务以刷新缓存。")
@@ -151,7 +151,7 @@ struct OnboardingView: View {
                         .foregroundStyle(.red)
                 }
 
-                HintText("如果提示「端点未就绪」，说明系统没有回显探测序列：先在设置里切换传输组件（USB / 蓝牙），必要时关闭端点探测后再试。")
+                HintText("如果提示「端点未就绪」，说明系统没有回显探测序列：先到设置的「端点诊断」看六个选择器是否都 OK；必要时关闭严格 ABI 校验或端点探测再试。")
             }
         }
     }

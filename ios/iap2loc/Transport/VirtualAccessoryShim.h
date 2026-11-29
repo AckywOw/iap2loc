@@ -6,6 +6,10 @@
 //  dynamically and validated before use: the framework is not public, its selectors and enum values
 //  change between releases, and a wrong call must fail loudly instead of crashing the app.
 //
+//  iOS keeps exactly one link: this virtual endpoint. USB and Bluetooth are not implemented; the
+//  identification still declares a USB transport component because iOS rejects the whole
+//  identification (0x1D03) when neither component 16 nor 17 is present.
+//
 
 #import <Foundation/Foundation.h>
 
@@ -20,15 +24,24 @@ BOOL ACCEndpointAvailable(void);
 /// Why the framework could not be used, or nil.
 NSString *_Nullable ACCEndpointLoadError(void);
 
-/// Which selectors were found and how they are typed, for the diagnostics screen.
+/// Which selectors were found, how they are typed and what the shim expects, for the diagnostics
+/// screen. One line per selector, marking OK / MISMATCH / MISSING.
 NSString *ACCEndpointDiagnostics(void);
 
+/// Resolves the client and opens the XPC connection ahead of time: the first `sharedClient` call is
+/// lazy and can take tens of milliseconds. Safe to call from any thread, does nothing on failure.
+void ACCEndpointWarmUp(void);
+
 /// Creates, publishes and probes a virtual accessory endpoint.
-/// Returns NULL and fills `error` when the framework is unavailable or the endpoint does not echo
-/// the iAP2 detect sequence.
+///
+/// `strictSignature` compares the runtime type encodings with the ones the shim calls with and
+/// refuses to continue on a mismatch; without it only "selector exists" is checked, which keeps a
+/// slightly re-typed ABI usable at the risk of a bad call.
+/// Returns NULL and fills `error` with a user-facing reason.
 ACCEndpointRef _Nullable ACCEndpointOpen(NSInteger connectionType,
                                          NSInteger transportType,
                                          NSInteger protocolType,
+                                         BOOL strictSignature,
                                          BOOL probe,
                                          NSTimeInterval probeTimeout,
                                          NSError *_Nullable *_Nullable error);

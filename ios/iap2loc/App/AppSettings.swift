@@ -6,7 +6,7 @@ final class AppSettings: ObservableObject {
     private enum Key {
         static let verbose = "verboseLog"
         static let probe = "endpointProbe"
-        static let transportComponent = "transportComponent"
+        static let strictABI = "strictABI"
         static let connectionType = "connectionType"
         static let transportType = "transportType"
         static let protocolType = "protocolType"
@@ -31,9 +31,9 @@ final class AppSettings: ObservableObject {
         didSet { store.set(endpointProbe, forKey: Key.probe) }
     }
 
-    /// "usb" declares transport component 16, "bluetooth" declares component 17.
-    @Published var transportComponent: String {
-        didSet { store.set(transportComponent, forKey: Key.transportComponent) }
+    /// Compare the private client's runtime type encodings with the ones the shim calls with.
+    @Published var strictABI: Bool {
+        didSet { store.set(strictABI, forKey: Key.strictABI) }
     }
 
     @Published var connectionType: Int {
@@ -73,7 +73,7 @@ final class AppSettings: ObservableObject {
     init() {
         verboseLog = store.bool(forKey: Key.verbose)
         endpointProbe = store.object(forKey: Key.probe) as? Bool ?? true
-        transportComponent = store.string(forKey: Key.transportComponent) ?? "usb"
+        strictABI = store.object(forKey: Key.strictABI) as? Bool ?? true
         connectionType = store.object(forKey: Key.connectionType) as? Int ?? 0
         transportType = store.object(forKey: Key.transportType) as? Int ?? 5
         protocolType = store.object(forKey: Key.protocolType) as? Int ?? 4
@@ -85,18 +85,12 @@ final class AppSettings: ObservableObject {
         Log.verbose = verboseLog
     }
 
-    /// The identification's transport component: USB for a virtual endpoint, or Bluetooth with the
-    /// address the config reports.
-    func transportComponent(adapter: Bytes?) -> AccessoryTransportComponent {
-        guard transportComponent == "bluetooth" else { return .usb }
-        return .bluetooth(adapter ?? [0x3C, 0x22, 0xFB, 0x01, 0x02, 0x03])
-    }
-
     var virtualAccessoryOptions: VirtualAccessoryOptions {
         var options = VirtualAccessoryOptions()
         options.connectionType = connectionType
         options.transportType = transportType
         options.protocolType = protocolType
+        options.strictSignature = strictABI
         options.probe = endpointProbe
         return options
     }
