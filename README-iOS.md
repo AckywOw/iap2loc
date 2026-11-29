@@ -1,0 +1,112 @@
+# iap2loc iOS 版
+
+**中文** · 与 [Windows / macOS 版](README.md)、[安卓版](README-Android.md) 共用同一个 iAP2 协议实现与配置格式。
+
+iOS 版让 **iPhone 自己**扮演 MFi 认证的 GPS 配件，向系统下发定位（NMEA）。它不经过蓝牙、不需要另一台电脑：App 在进程内用私有接口向 CoreAccessories 注册一个虚拟配件端点，再把它当作一根普通的 iAP2 字节流来驱动。
+
+> [!IMPORTANT]
+> - 需要**合法取得**的 MFi 配件身份（`identity.pk8` + `certificate.p7b`），安装后在 App 内导入。仓库与 CI **不会**打包任何身份材料。
+> - 依赖 `CoreAccessories` 私有接口，**可能随系统更新失效**；App 会先校验方法签名再调用，失败时给出诊断而不是崩溃。
+> - 不保证系统一定采纳配件定位；iOS 26 及以上仍需按说明[刷新定位缓存](README.md#在设备上切换定位源)。
+
+## 与桌面版、安卓版的区别
+
+| | Windows / macOS | Android | iOS |
+| --- | --- | --- | --- |
+| 配件形态 | 蓝牙 RFCOMM | 蓝牙 RFCOMM | 进程内虚拟端点（CoreAccessories） |
+| 是否需要配对 | 系统蓝牙配对 | 系统蓝牙配对 | 不需要，端点发布即被识别 |
+| 界面 | Web 控制台 | Web 控制台（WebView） | 原生 SwiftUI |
+| 地图 | Leaflet + OSM/高德 | Leaflet 离线打包 | MapKit |
+| 地点搜索 | — | Photon / Nominatim / 高德 / 百度 / 腾讯 | MapKit 搜索 |
+| 后台 | 原生进程 | 前台服务 | 定位后台模式 |
+
+功能对齐：单点 / 路径模式、GPX 导入（含时间戳回放）、随机偏移 / 随机精度 / 随机高度、定位质量、卫星数、上报周期、收藏、配件身份轮换、MFi 身份检查、多会话、实时日志、坐标基准（WGS-84 / GCJ-02）。
+
+## 构建与安装
+
+仓库不提交 Xcode 工程文件：`ios/project.yml` 是唯一事实来源，用 [XcodeGen](https://github.com/yonaskolb/XcodeGen) 生成。
+
+```bash
+brew install xcodegen
+./scripts/generate-ios-project.sh        # 生成 ios/iap2loc.xcodeproj
+open ios/iap2loc.xcodeproj
+```
+
+要求 Xcode 15+（iOS 16.0 部署目标）。真机运行需要在 Xcode 里选择自己的 Team 并修改 Bundle Identifier。
+
+### 从 GitHub Actions 获取 IPA
+
+每次推送到 `feat/**`、`dev/**`、`main`，或改动 `ios/**`、`Protocol/**` 的 PR，都会运行 [iOS 工作流](.github/workflows/ios.yml)：
+
+1. 用 C# 源码重新生成黄金向量，保证 Swift 移植与 `Protocol/*.cs` 逐字节一致；
+2. `xcodegen generate` + 模拟器编译；
+3. 在 iPhone 模拟器上跑单元测试（协议向量、会话全流程、签名、配置）；
+4. `xcodebuild -sdk iphoneos` 构建 **未签名** IPA，并校验包内不含任何 MFi 材料。
+
+产物是 `iap2loc-ios-unsigned` Artifact 里的 `iap2loc-ios-unsigned.ipa` 与 `SHA256SUMS`。它的签名是空的，需要用 AltStore、Sideloadly 或 TrollStore 之类的方式自签安装；这也是「没有 macOS 和 Xcode 也能拿到可安装包」的路径。
+
+本地复现 CI 的关键步骤：
+
+```bash
+cd ios
+xcodegen generate
+xcodebuild -project iap2loc.xcodeproj -scheme iap2loc \
+  -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build
+xcodebuild -project iap2loc.xcodeproj -scheme iap2loc \
+  -destination 'platform=iOS Simulator,name=iPhone 16' CODE_SIGNING_ALLOWED=NO test
+```
+
+## 使用
+
+1. **导入 MFi 身份**：设置 → MFi 身份 → 导入 `identity.pk8` 与 `certificate.p7b`；也可以把文件放进「文件」App → 我的 iPhone → iap2loc → identity。App 会显示密钥位数、证书主题与有效期，并检查私钥是否与其中一张证书匹配（相当于桌面版的 `inspect-identity`）。
+2. **启动虚拟配件**：控制台 → 「启动虚拟配件」。日志里依次出现 `marker exchanged`、`link ready`、`rx 0x1D00`、`rx 0x1D02`、`rx 0xAA05`、`rx 0xFFFA`，状态变为「推流中」。
+3. **设置坐标**：地图点选、输入经纬度、搜索地点或使用收藏；路径模式在地图上连点成线，长按删除单个点，或导入 GPX。
+4. **让 iPhone 采用它**：按 [README 的切换定位源步骤](README.md#在设备上切换定位源) 操作。控制台顶部会显示 `CLLocationSourceInformation.isProducedByAccessory`，只有它变成「系统当前定位来自本配件」才算真正生效。
+
+### 新手引导
+
+首次启动进入六页引导：欢迎与须知 → 工作原理 → 导入 MFi 身份 → 注册虚拟配件 → iPhone 端切换定位源 → 结果验证。可随时从控制台右上角菜单重新打开。
+
+### 后台运行
+
+设置里的「后台保活」会用定位后台模式保持 App 存活（需要「定位」权限）。没有它，App 切到后台几分钟后会被系统挂起，端点随之静默。即便如此，也无法做到守护进程级常驻：低电量模式、Jetsam 以及长时间后台都会影响存活。
+
+## 实现要点
+
+| 层 | 位置 | 说明 |
+| --- | --- | --- |
+| 私有接口桥 | `ios/iap2loc/Transport/VirtualAccessoryShim.{h,m}` | `dlopen` CoreAccessories，校验选择器与参数个数，创建连接/端点、发布、泵线程、探测与销毁 |
+| 传输 | `ios/iap2loc/Transport/VirtualAccessory.swift` | 两对 `socketpair`（出站由泵线程送 `processIncomingData:`，入站由 data-out 回调写入），`SO_NOSIGPIPE`、写超时、64 KB 缓冲 |
+| 协议 | `ios/iap2loc/Core/*.swift` | `Iap2Link`、`Csm`、`Identification`、`MfiSigner`、`Nmea`、`RoutePath`、`LocationTarget`、`LocationSession` 等，逐行对照 `Protocol/*.cs` |
+| 应用 | `ios/iap2loc/App/*` | 配置、身份仓库、会话管理、GPX、地点搜索、定位校验 |
+| 界面 | `ios/iap2loc/UI/*` | SwiftUI：控制台、地图、路径、收藏、日志、设置、引导、帮助 |
+
+几个容易踩的点，代码里都有注释：
+
+- **方法签名校验**：类名、选择器、参数个数、返回类型先校验再调用；不匹配时报「当前系统不支持」而不是 `unrecognized selector`。
+- **枚举值是经验值**：连接类型 0（虚拟）、传输类型 5（通用）、协议 4（iAP2）没有公开文档，设置里可以改。
+- **传输组件必填**：识别里缺少 16/17 会被 `0x1D03` 拒绝；虚拟端点默认声明 USB（16），可切到蓝牙（17）。
+- **探测序列**：发布后发 `FF 55 02 00 EE 10` 等原样回显，最多 3 次；收不到就销毁端点并报「端点未就绪」。
+- **单调时钟**：链路超时、退避、推流周期全部用 `mach_absolute_time`，不随用户改时间跳变。
+- **锁顺序**：推流路径先取目标再取订阅锁，最后才调用链路发送，避免与 reader 线程互锁。
+- **退出三步**：降级帧（HDOP 35）→ void 帧（质量 0、状态 V）→ iAP2 RST，再销毁端点，让系统主动丢弃这个源。
+
+## 已知限制
+
+1. **私有接口的版本风险**：`ACCTransportClient` 的方法或枚举值可能变化。设置里的「端点诊断」会列出找到的选择器及其类型编码。
+2. **身份材料**：没有合法取得的 MFi 证书与私钥，认证必然失败，协议层无解。
+3. **定位融合**：`locationd` 会把配件坐标与 Wi-Fi、蜂窝比对；距离真实位置太远时可能被判定不可信。
+4. **缓存**：iOS 26 起需要关闭再打开定位服务来刷新；协议层无法直接清缓存。
+5. **未签名 IPA**：CI 不持有任何 Apple 证书，产物必须自签；也不会出现在 App Store。
+6. **ZIP 导入**：iOS 版只接受 `.pk8` / `.p7b` 单个文件或 PEM 文本，压缩包请先解压（安卓版支持 zip）。
+
+## 测试
+
+`ios/iap2locTests` 里的用例不需要真机：
+
+- `GoldenVectorsTests`：CSM、识别、NMEA、Geo、路径采样与 C# 参考实现逐字节比对，CI 每次从当前 `Protocol/*.cs` 重新生成参考文件；
+- `AccessoryFlowTests`：用内存管道让「配件」与「假手机」跑完整流程——探测、协商、识别、MFi 挑战、订阅、推流；
+- `MfiSignerTests`：PKCS#8 解析、DER ↔ r‖s、low-S 归一化、签名验证；
+- `LocationTargetTests` / `AppConfigTests`：抖动只掷一次、路径随时间推进、配置文件往返。
+
+真机相关的部分（端点创建、系统是否采纳）无法在 CI 覆盖，需要按上面的步骤在设备上验证。

@@ -143,14 +143,14 @@ final class TcpTransport: Transport {
     let describe: String
 
     init(host: String, port: UInt16, timeout: TimeInterval = 5) throws {
-        descriptor = socket(AF_INET, SOCK_STREAM, 0)
+        descriptor = Darwin.socket(AF_INET, SOCK_STREAM, 0)
         guard descriptor >= 0 else { throw TransportError.connectFailed("socket() 失败") }
 
         var address = sockaddr_in()
         address.sin_family = sa_family_t(AF_INET)
         address.sin_port = port.bigEndian
         guard inet_pton(AF_INET, host, &address.sin_addr) == 1 else {
-            close(descriptor)
+            Darwin.close(descriptor)
             throw TransportError.connectFailed("地址无效：\(host)")
         }
 
@@ -167,7 +167,7 @@ final class TcpTransport: Transport {
         }
         guard result == 0 else {
             let reason = String(cString: strerror(errno))
-            close(descriptor)
+            Darwin.close(descriptor)
             throw TransportError.connectFailed("\(host):\(port) \(reason)")
         }
 
@@ -215,6 +215,6 @@ final class TcpTransport: Transport {
         closed = true
         lock.unlock()
         shutdown(descriptor, SHUT_RDWR)
-        close(descriptor)
+        Darwin.close(descriptor)
     }
 }

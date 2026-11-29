@@ -67,6 +67,14 @@ struct SettingsView: View {
         }
     }
 
+    /// Settings live on a `let` property of the model, so bindings are built explicitly.
+    private func setting<T>(_ keyPath: ReferenceWritableKeyPath<AppSettings, T>) -> Binding<T> {
+        Binding(
+            get: { model.settings[keyPath: keyPath] },
+            set: { model.settings[keyPath: keyPath] = $0 }
+        )
+    }
+
     private func sync() {
         adapterDraft = model.profile.adapterAddress ?? ""
         randomizeIdentity = model.config.randomizeIdentity
@@ -202,17 +210,17 @@ struct SettingsView: View {
                     .foregroundStyle(model.endpointAvailable ? Color.green : Color.red)
             }
 
-            Picker("传输组件", selection: $model.settings.transportComponent) {
+            Picker("传输组件", selection: setting(\.transportComponent)) {
                 Text("USB（16）").tag("usb")
                 Text("蓝牙（17）").tag("bluetooth")
             }
 
-            Toggle("端点探测（等待 FF55 回显）", isOn: $model.settings.endpointProbe)
+            Toggle("端点探测（等待 FF55 回显）", isOn: setting(\.endpointProbe))
 
             DisclosureGroup("高级：私有接口枚举值", isExpanded: $advanced) {
-                Stepper("连接类型 \(model.settings.connectionType)", value: $model.settings.connectionType, in: 0...8)
-                Stepper("传输类型 \(model.settings.transportType)", value: $model.settings.transportType, in: 0...16)
-                Stepper("协议类型 \(model.settings.protocolType)", value: $model.settings.protocolType, in: 0...8)
+                Stepper("连接类型 \(model.settings.connectionType)", value: setting(\.connectionType), in: 0...8)
+                Stepper("传输类型 \(model.settings.transportType)", value: setting(\.transportType), in: 0...16)
+                Stepper("协议类型 \(model.settings.protocolType)", value: setting(\.protocolType), in: 0...8)
                 Text("这些整数没有公开文档，随系统版本变化。识别被拒（0x1D03）时先换传输组件，再考虑调整这里。")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
@@ -235,14 +243,14 @@ struct SettingsView: View {
 
     private var runtimeSection: some View {
         Section {
-            Toggle("后台保活（定位后台模式）", isOn: $model.settings.keepAlive)
-            Toggle("详细协议日志", isOn: $model.settings.verboseLog)
-            Picker("坐标系", selection: $model.settings.datum) {
+            Toggle("后台保活（定位后台模式）", isOn: setting(\.keepAlive))
+            Toggle("详细协议日志", isOn: setting(\.verboseLog))
+            Picker("坐标系", selection: setting(\.datum)) {
                 Text("WGS-84（默认）").tag("wgs")
                 Text("GCJ-02（高德）").tag("gcj")
             }
             Stepper("默认周期 \(model.settings.defaultRate) ms",
-                    value: $model.settings.defaultRate, in: 10...5000, step: 10)
+                    value: setting(\.defaultRate), in: 10...5000, step: 10)
         } header: {
             Text("运行")
         } footer: {
