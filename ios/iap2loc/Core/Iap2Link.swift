@@ -299,7 +299,7 @@ final class Iap2Link {
             if readBuffer.count < Iap2Link.marker.count { return }
             if !startsWithMarker() {
                 failLocked("the device did not answer the iAP2 detect marker (first bytes: " +
-                           readBuffer.prefix(8).hex + ")")
+                           Array(readBuffer.prefix(8)).hex + ")")
                 return
             }
 
