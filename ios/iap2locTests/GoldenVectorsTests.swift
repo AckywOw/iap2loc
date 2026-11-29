@@ -38,7 +38,7 @@ final class GoldenVectorsTests: XCTestCase {
         XCTAssertNotNil(parameters[22], "the location component is what makes iOS subscribe")
 
         let nested = try Csm.parseParams(usb, start: 0, count: usb.count)
-        XCTAssertEqual(nested[0], [0, 0])
+        XCTAssertEqual(nested[0] ?? [], [0, 0])
         let name = try XCTUnwrap(nested[1])
         XCTAssertEqual(String(bytes: name.dropLast(), encoding: .utf8), "usb")
     }
