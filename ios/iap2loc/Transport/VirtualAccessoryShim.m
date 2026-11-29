@@ -39,6 +39,35 @@ static id gClient = nil;
 
 static id ACCSharedClient(void);
 
+static dispatch_once_t gLogOnce;
+static NSLock *gLogLock = nil;
+static void (^gLogHandler)(NSString *) = nil;
+
+static void ACCLogEnsure(void) {
+    dispatch_once(&gLogOnce, ^{ gLogLock = [NSLock new]; });
+}
+
+void ACCEndpointSetLogHandler(void (^handler)(NSString *)) {
+    ACCLogEnsure();
+    [gLogLock lock];
+    gLogHandler = [handler copy];
+    [gLogLock unlock];
+}
+
+static void ACCLog(NSString *format, ...) {
+    ACCLogEnsure();
+    va_list arguments;
+    va_start(arguments, format);
+    NSString *line = [[NSString alloc] initWithFormat:format arguments:arguments];
+    va_end(arguments);
+
+    [gLogLock lock];
+    void (^handler)(NSString *) = gLogHandler;
+    [gLogLock unlock];
+
+    if (handler != nil) { handler(line); }
+}
+
 static void ACCLoadOnce(void) {
     gFramework = dlopen(kFrameworkPath, RTLD_NOW | RTLD_LOCAL);
     if (gFramework == NULL) {
@@ -256,6 +285,24 @@ static void ACCDestroyConnection(id client, NSString *uuid) {
     }
 }
 
+static NSString *ACCStartConnection(id client, int type, NSString *identifier) {
+    NSString *uuid = ACCCreateConnection(client, type, identifier);
+    ACCLog(@"createConnection(type=%d) → %@", type, uuid ?: @"nil");
+    return uuid;
+}
+
+static NSString *ACCStartEndpoint(id client, int transport, int protocol, NSString *identifier,
+                                  id handler, NSString *connectionUUID, BOOL publish,
+                                  ACCEndpointRef endpoint) {
+    NSString *uuid = ACCCreateEndpoint(client, transport, protocol, identifier, handler, connectionUUID, publish);
+    ACCLog(@"createEndpoint(transport=%d protocol=%d publish=%@) → %@",
+           transport, protocol, publish ? @"YES" : @"NO", uuid ?: @"nil");
+    if (uuid != nil) {
+        strlcpy(endpoint->endpointUUID, uuid.UTF8String, sizeof(endpoint->endpointUUID));
+    }
+    return uuid;
+}
+
 static NSError *ACCError(NSInteger code, NSString *message) {
     return [NSError errorWithDomain:@"iap2loc.accessory"
                                code:code
@@ -272,6 +319,7 @@ struct ACCEndpoint {
 
     void *pumpThread;
     volatile int closed;
+    volatile int sawDataOut;
 
     char connectionUUID[64];
     char endpointUUID[64];
@@ -312,6 +360,7 @@ static void *ACCPumpMain(void *context) {
             NSData *data = [NSData dataWithBytes:buffer length:(NSUInteger)count];
             id client = ACCSharedClient();
             if (!ACCProcessIncoming(client, data, [NSString stringWithUTF8String:endpoint->endpointUUID])) {
+                ACCLog(@"processIncomingData → NO, the system dropped this endpoint");
                 endpoint->closed = 1;
                 shutdown(endpoint->linkWrite, SHUT_RDWR);
                 break;
@@ -325,6 +374,10 @@ static void *ACCPumpMain(void *context) {
 /// because the XPC round trip can be slow right after publish.
 static BOOL ACCProbe(ACCEndpointRef endpoint, NSTimeInterval timeout) {
     static const uint8_t probe[6] = {0xFF, 0x55, 0x02, 0x00, 0xEE, 0x10};
+
+    // accessoryd attaches the iAP2 stack just after publish; probing in the same microsecond only
+    // wastes the first attempt.
+    usleep(120000);
 
     for (int attempt = 0; attempt < 3; attempt++) {
         if (endpoint->closed) { return NO; }
@@ -356,7 +409,13 @@ static BOOL ACCProbe(ACCEndpointRef endpoint, NSTimeInterval timeout) {
             return NO;
         }
 
-        if (got == sizeof(echo) && memcmp(echo, probe, sizeof(probe)) == 0) { return YES; }
+        if (got == sizeof(echo)) {
+            if (memcmp(echo, probe, sizeof(probe)) == 0) { return YES; }
+            ACCLog(@"probe attempt %d: unexpected echo %02X %02X %02X %02X %02X %02X",
+                   attempt + 1, echo[0], echo[1], echo[2], echo[3], echo[4], echo[5]);
+        } else {
+            ACCLog(@"probe attempt %d: %lu/%lu bytes", attempt + 1, (unsigned long)got, (unsigned long)sizeof(echo));
+        }
     }
     return NO;
 }
@@ -418,6 +477,8 @@ ACCEndpointRef ACCEndpointOpen(NSInteger connectionType,
         NSString *detail = nil;
         if (strictSignature) {
             if (!ACCSignatureMatches(client, spec, &detail)) {
+                ACCLog(@"ABI mismatch: %@ (%@, actual %@)", spec[@"name"], detail,
+                       ACCEncodingSummary(client, spec[@"name"]));
                 if (error) {
                     *error = ACCError(3, [NSString stringWithFormat:@"当前系统不支持 %@（%@；实际 %@）",
                                                                     spec[@"name"], detail,
@@ -457,7 +518,7 @@ ACCEndpointRef ACCEndpointOpen(NSInteger connectionType,
     // resolve to an object that was already destroyed.
     NSString *identifier = [@"virtual." stringByAppendingString:[NSUUID UUID].UUIDString];
 
-    NSString *connectionUUID = ACCCreateConnection(client, (int)connectionType, identifier);
+    NSString *connectionUUID = ACCStartConnection(client, (int)connectionType, identifier);
     if (connectionUUID == nil) {
         if (error) {
             *error = ACCError(6, @"createConnection 返回空：连接类型枚举值不对，或系统拒绝了本进程");
@@ -474,6 +535,10 @@ ACCEndpointRef ACCEndpointOpen(NSInteger connectionType,
         ACCEndpointRef target = handlerEndpoint;
         if (target == NULL || target->closed) { return; }
         if (![data isKindOfClass:[NSData class]] || data.length == 0) { return; }
+        if (target->sawDataOut == 0) {
+            target->sawDataOut = 1;
+            ACCLog(@"system → app: first chunk, %lu bytes", (unsigned long)data.length);
+        }
 
         const uint8_t *bytes = (const uint8_t *)data.bytes;
         size_t remaining = (size_t)data.length;
@@ -491,36 +556,50 @@ ACCEndpointRef ACCEndpointOpen(NSInteger connectionType,
         }
     };
 
-    // publish:NO, then publish explicitly: "created" and "published" stay two observable states,
-    // which is what the failure table needs to tell apart.
-    NSString *endpointUUID = ACCCreateEndpoint(client, (int)transportType, (int)protocolType,
-                                               identifier, dataOut, connectionUUID, NO);
+    // The documented order: create without publishing, then publish explicitly, so "created" and
+    // "published" stay two observable states.
+    NSString *endpointUUID = ACCStartEndpoint(client, (int)transportType, (int)protocolType,
+                                              identifier, dataOut, connectionUUID, NO, endpoint);
+
+    if (endpointUUID != nil) {
+        BOOL published = ACCPublishConnection(client, connectionUUID);
+        ACCLog(@"publishConnection → %@", published ? @"YES" : @"NO");
+        if (!published) {
+            ACCDestroyEndpoint(client, endpointUUID);
+            endpoint->endpointUUID[0] = '\0';
+            endpointUUID = nil;
+        }
+    }
+
+    if (endpointUUID == nil) {
+        // Some builds only accept an endpoint when it is published in the same call. Retry once on a
+        // fresh connection: a connection that already refused an endpoint may be in a bad state.
+        ACCLog(@"retrying with a fresh connection and publish:YES");
+        ACCDestroyConnection(client, connectionUUID);
+        endpoint->connectionUUID[0] = '\0';
+
+        identifier = [@"virtual." stringByAppendingString:[NSUUID UUID].UUIDString];
+        connectionUUID = ACCStartConnection(client, (int)connectionType, identifier);
+        if (connectionUUID != nil) {
+            strlcpy(endpoint->connectionUUID, connectionUUID.UTF8String, sizeof(endpoint->connectionUUID));
+            endpointUUID = ACCStartEndpoint(client, (int)transportType, (int)protocolType,
+                                            identifier, dataOut, connectionUUID, YES, endpoint);
+        }
+    }
+
     if (endpointUUID == nil) {
         if (error) {
-            *error = ACCError(7, @"createEndpoint 返回空：传输类型或协议号不对");
-        }
-        ACCFreeEndpoint(endpoint);
-        return NULL;
-    }
-    strlcpy(endpoint->endpointUUID, endpointUUID.UTF8String, sizeof(endpoint->endpointUUID));
-
-    if (!ACCPublishConnection(client, connectionUUID)) {
-        if (error) {
-            *error = ACCError(8, @"publishConnection 失败：UUID 重复、端点非法或连接已被回收");
+            *error = ACCError(7, [NSString stringWithFormat:
+                                  @"createEndpoint 返回空（transport=%ld protocol=%ld）：传输类型或协议号不对，或系统拒绝了这个端点",
+                                  (long)transportType, (long)protocolType]);
         }
         ACCFreeEndpoint(endpoint);
         return NULL;
     }
 
-    // Only after the echo does the endpoint count as usable; the iAP2 handshake starts above.
-    if (probe && !ACCProbe(endpoint, probeTimeout)) {
-        if (error) {
-            *error = ACCError(9, @"端点未就绪：没有收到 iAP2 探测序列（FF 55 02 00 EE 10）的回显");
-        }
-        ACCFreeEndpoint(endpoint);
-        return NULL;
-    }
-
+    // The pump must be running *before* the probe: the probe writes into the outbound socketpair,
+    // and only the pump hands those bytes to processIncomingData. Starting it afterwards leaves the
+    // detect sequence sitting in the pipe, the system never sees it, and the echo never comes.
     pthread_t thread;
     if (pthread_create(&thread, NULL, ACCPumpMain, endpoint) != 0) {
         if (error) { *error = ACCError(10, @"无法启动端点泵线程"); }
@@ -529,6 +608,18 @@ ACCEndpointRef ACCEndpointOpen(NSInteger connectionType,
     }
     endpoint->pumpThread = (void *)thread;
 
+    // Only after the echo does the endpoint count as usable; the iAP2 handshake starts above.
+    BOOL echoed = probe ? ACCProbe(endpoint, probeTimeout) : YES;
+    ACCLog(@"probe → %@", echoed ? @"echoed" : @"no echo");
+    if (!echoed) {
+        if (error) {
+            *error = ACCError(9, @"端点未就绪：没有收到 iAP2 探测序列（FF 55 02 00 EE 10）的回显");
+        }
+        ACCFreeEndpoint(endpoint);
+        return NULL;
+    }
+
+    ACCLog(@"endpoint ready (%s)", endpoint->endpointUUID);
     return endpoint;
 }
 

@@ -28,6 +28,10 @@ NSString *_Nullable ACCEndpointLoadError(void);
 /// screen. One line per selector, marking OK / MISMATCH / MISSING.
 NSString *ACCEndpointDiagnostics(void);
 
+/// Receives one line per step of the next endpoint creation, so the app log shows exactly where a
+/// device run stopped. The block may be called from any thread.
+void ACCEndpointSetLogHandler(void (^_Nullable handler)(NSString *line));
+
 /// Resolves the client and opens the XPC connection ahead of time: the first `sharedClient` call is
 /// lazy and can take tens of milliseconds. Safe to call from any thread, does nothing on failure.
 void ACCEndpointWarmUp(void);

@@ -55,12 +55,22 @@ enum VirtualAccessory {
     /// Resolves the client and opens the XPC connection before the user taps "start": the first
     /// `sharedClient` call is lazy and would otherwise be paid inside the connect flow.
     static func warmUp() {
+        installLogHandler()
         guard isAvailable else { return }
         ACCEndpointWarmUp()
     }
 
+    /// Streams the shim's per-step lines into the app log: on a device, "which call returned nil"
+    /// is the only thing that tells createConnection, createEndpoint, publish and probe apart.
+    static func installLogHandler() {
+        ACCEndpointSetLogHandler { line in
+            Log.info("[端点] \(line)")
+        }
+    }
+
     static func makeTransport(options: VirtualAccessoryOptions) throws -> VirtualAccessoryTransport {
-        try queue.sync { try VirtualAccessoryTransport(options: options) }
+        installLogHandler()
+        return try queue.sync { try VirtualAccessoryTransport(options: options) }
     }
 }
 
