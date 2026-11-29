@@ -190,6 +190,7 @@ struct SettingsView: View {
 
             Toggle("严格 ABI 校验", isOn: setting(\.strictABI))
             Toggle("端点探测（等待 FF55 回显）", isOn: setting(\.endpointProbe))
+            Toggle("探测失败即中止", isOn: setting(\.probeRequired))
 
             DisclosureGroup("高级：私有接口枚举值", isExpanded: $advanced) {
                 Stepper("连接类型 \(model.settings.connectionType)", value: setting(\.connectionType), in: 0...8)
@@ -209,7 +210,7 @@ struct SettingsView: View {
         } header: {
             Text("虚拟配件端点")
         } footer: {
-            Text("端点通过 CoreAccessories 的私有接口在进程内注册，走 Generic 传输，不经过 USB 或蓝牙，也不需要系统配对。识别里声明的 USB 组件（16）只是 iOS 的必填项。")
+            Text("端点通过 CoreAccessories 的私有接口在进程内注册，走 Generic 传输，不经过 USB 或蓝牙，也不需要系统配对。识别里声明的 USB 组件（16）只是 iOS 的必填项。探测失败默认不中止：iAP2 链路自己会再检测一次，并在日志里给出收到的字节数。")
         }
     }
 

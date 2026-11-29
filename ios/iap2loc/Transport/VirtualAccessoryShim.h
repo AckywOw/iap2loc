@@ -41,12 +41,16 @@ void ACCEndpointWarmUp(void);
 /// `strictSignature` compares the runtime type encodings with the ones the shim calls with and
 /// refuses to continue on a mismatch; without it only "selector exists" is checked, which keeps a
 /// slightly re-typed ABI usable at the risk of a bad call.
+/// `probe` sends the detect sequence and waits for the echo; `probeRequired` turns a missing echo
+/// into a hard failure. Without it the endpoint is handed over anyway — the iAP2 link's own detect
+/// phase repeats the same check with a much longer window.
 /// Returns NULL and fills `error` with a user-facing reason.
 ACCEndpointRef _Nullable ACCEndpointOpen(NSInteger connectionType,
                                          NSInteger transportType,
                                          NSInteger protocolType,
                                          BOOL strictSignature,
                                          BOOL probe,
+                                         BOOL probeRequired,
                                          NSTimeInterval probeTimeout,
                                          NSError *_Nullable *_Nullable error);
 

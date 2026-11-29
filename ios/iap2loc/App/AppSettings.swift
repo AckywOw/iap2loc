@@ -6,6 +6,7 @@ final class AppSettings: ObservableObject {
     private enum Key {
         static let verbose = "verboseLog"
         static let probe = "endpointProbe"
+        static let probeRequired = "probeRequired"
         static let strictABI = "strictABI"
         static let connectionType = "connectionType"
         static let transportType = "transportType"
@@ -29,6 +30,12 @@ final class AppSettings: ObservableObject {
     /// Send the FF 55 02 00 EE 10 detect sequence and wait for the echo before using an endpoint.
     @Published var endpointProbe: Bool {
         didSet { store.set(endpointProbe, forKey: Key.probe) }
+    }
+
+    /// Abort the session when the detect sequence gets no echo. Off by default: the link's own
+    /// detect phase repeats the check with a longer window and reports what actually arrived.
+    @Published var probeRequired: Bool {
+        didSet { store.set(probeRequired, forKey: Key.probeRequired) }
     }
 
     /// Compare the private client's runtime type encodings with the ones the shim calls with.
@@ -73,6 +80,7 @@ final class AppSettings: ObservableObject {
     init() {
         verboseLog = store.bool(forKey: Key.verbose)
         endpointProbe = store.object(forKey: Key.probe) as? Bool ?? true
+        probeRequired = store.object(forKey: Key.probeRequired) as? Bool ?? false
         strictABI = store.object(forKey: Key.strictABI) as? Bool ?? true
         connectionType = store.object(forKey: Key.connectionType) as? Int ?? 0
         transportType = store.object(forKey: Key.transportType) as? Int ?? 5
@@ -92,6 +100,7 @@ final class AppSettings: ObservableObject {
         options.protocolType = protocolType
         options.strictSignature = strictABI
         options.probe = endpointProbe
+        options.probeRequired = probeRequired
         return options
     }
 }

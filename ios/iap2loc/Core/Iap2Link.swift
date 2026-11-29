@@ -298,7 +298,8 @@ final class Iap2Link {
         if state == .detect {
             if readBuffer.count < Iap2Link.marker.count { return }
             if !startsWithMarker() {
-                failLocked("the device did not answer the iAP2 detect marker")
+                failLocked("the device did not answer the iAP2 detect marker (first bytes: " +
+                           readBuffer.prefix(8).hex + ")")
                 return
             }
 
@@ -489,7 +490,7 @@ final class Iap2Link {
             switch state {
             case .detect:
                 if now - startedAt > 15_000 {
-                    failLocked("iAP2 detect timed out")
+                    failLocked("iAP2 detect timed out after receiving \(bytesIn) bytes")
                     return
                 }
                 if initiate && now - lastMarkerAt > 1_000 {

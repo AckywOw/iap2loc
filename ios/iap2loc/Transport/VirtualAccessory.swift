@@ -23,8 +23,11 @@ struct VirtualAccessoryOptions {
     var protocolType = 4
     /// Compare the runtime type encodings with the ones the shim calls with before sending anything.
     var strictSignature = true
-    /// Wait for the detect sequence to come back before declaring the endpoint usable.
+    /// Send the detect sequence and wait for the echo before handing the endpoint over.
     var probe = true
+    /// Treat a missing echo as fatal. Off by default: the iAP2 link repeats the same check with a
+    /// much longer window and can tell "no bytes at all" from "bytes but no marker" in the log.
+    var probeRequired = false
     var probeTimeout: TimeInterval = 1.2
 }
 
@@ -94,6 +97,7 @@ final class VirtualAccessoryTransport: Transport {
                                              options.protocolType,
                                              options.strictSignature,
                                              options.probe,
+                                             options.probeRequired,
                                              options.probeTimeout,
                                              &error) else {
             throw VirtualAccessoryError.endpointNotReady(error?.localizedDescription ?? "未知错误")

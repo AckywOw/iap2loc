@@ -29,6 +29,24 @@ final class GoldenVectorsTests: XCTestCase {
                        vectors["identificationWithoutAdapter"] as? String ?? "")
     }
 
+    func testVirtualIdentificationMatchesTheEndpointDocument() throws {
+        let payload = Identification.buildVirtual(identity)
+        let parameters = try Csm.parseParams(payload, start: 0, count: payload.count)
+
+        XCTAssertEqual(parameters[6] ?? [], [0xFF, 0xFB])
+        XCTAssertEqual(parameters[7] ?? [], [0xFF, 0xFA, 0xFF, 0xFC])
+        XCTAssertEqual(parameters[8] ?? [], [0])
+        XCTAssertEqual(parameters[9] ?? [], [0, 0])
+
+        let transport = try XCTUnwrap(parameters[16])
+        let location = try XCTUnwrap(parameters[22])
+        XCTAssertTrue(transport.contains(0x4C)) // "Location Transport"
+        XCTAssertTrue(location.contains(0x47))  // "GPS"
+
+        let nested = try Csm.parseParams(transport, start: 0, count: transport.count)
+        XCTAssertEqual(String(bytes: (nested[1] ?? []).dropLast(), encoding: .utf8), "Location Transport")
+    }
+
     func testTheVirtualEndpointDeclaresUsbAndNeverBluetooth() throws {
         let payload = Identification.build(identity, component: .usb)
         let parameters = try Csm.parseParams(payload, start: 0, count: payload.count)

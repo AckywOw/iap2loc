@@ -128,6 +128,41 @@ enum Identification {
         build(identity, component: bluetoothAdapter.map { .bluetooth($0) })
     }
 
+    /// The virtual endpoint's identification, exactly as ios-iap2-virtual-endpoint.md §8 builds it:
+    /// only the location messages are declared, parameter 9 is 0, and both mandatory components are
+    /// present. Kept apart from `build` so the byte-for-byte parity with Protocol/Identification.cs
+    /// (and its golden vectors) stays untouched.
+    static func buildVirtual(_ identity: AccessoryIdentity) -> Bytes {
+        let parameters = CsmParams()
+            .str(0, identity.name)
+            .str(1, identity.model)
+            .str(2, identity.manufacturer)
+            .str(3, identity.serial)
+            .str(4, identity.firmware)
+            .str(5, identity.hardware)
+            .u16List(6, [0xFFFB])              // sends LocationInformation only
+            .u16List(7, [0xFFFA, 0xFFFC])      // receives start/stop subscription
+            .u8(8, 0)                          // no power source
+            .u16(9, 0)                         // draws no current
+            .str(12, "en")
+            .str(13, "en")
+
+        parameters.group(16) { group in
+            _ = group.u16(0, 0)
+                .str(1, "Location Transport")
+                .void(2)
+        }
+
+        parameters.group(22) { group in
+            _ = group.u16(0, 0)
+                .str(1, "GPS")
+                .void(17)   // GGA
+                .void(18)   // RMC
+        }
+
+        return parameters.bytes()
+    }
+
     static func build(_ identity: AccessoryIdentity, component: AccessoryTransportComponent?) -> Bytes {
         let parameters = CsmParams()
             .str(0, identity.name)

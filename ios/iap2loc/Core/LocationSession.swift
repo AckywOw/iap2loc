@@ -101,7 +101,13 @@ final class LocationSession {
             case 0x1D00:
                 Log.step("rx 0x1D00 StartIdentification → tx 0x1D01 (transport " +
                          (transportComponent?.label ?? "absent") + ")")
-                link.send(0x1D01, Identification.build(identity, component: transportComponent))
+                // USB is the iOS virtual endpoint's component; it uses the minimal message lists
+                // from ios-iap2-virtual-endpoint.md §8. Bluetooth keeps the desktop-shaped payload.
+                if transportComponent == .usb {
+                    link.send(0x1D01, Identification.buildVirtual(identity))
+                } else {
+                    link.send(0x1D01, Identification.build(identity, component: transportComponent))
+                }
 
             case 0x1D02:
                 identification = .accepted

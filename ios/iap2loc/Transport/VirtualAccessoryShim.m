@@ -459,6 +459,7 @@ ACCEndpointRef ACCEndpointOpen(NSInteger connectionType,
                                NSInteger protocolType,
                                BOOL strictSignature,
                                BOOL probe,
+                               BOOL probeRequired,
                                NSTimeInterval probeTimeout,
                                NSError **error) {
     if (!ACCEndpointAvailable()) {
@@ -611,12 +612,17 @@ ACCEndpointRef ACCEndpointOpen(NSInteger connectionType,
     // Only after the echo does the endpoint count as usable; the iAP2 handshake starts above.
     BOOL echoed = probe ? ACCProbe(endpoint, probeTimeout) : YES;
     ACCLog(@"probe → %@", echoed ? @"echoed" : @"no echo");
-    if (!echoed) {
+    if (!echoed && probeRequired) {
         if (error) {
             *error = ACCError(9, @"端点未就绪：没有收到 iAP2 探测序列（FF 55 02 00 EE 10）的回显");
         }
         ACCFreeEndpoint(endpoint);
         return NULL;
+    }
+    if (!echoed) {
+        // The link's own detect phase repeats this check with a 15 s window and reports how many
+        // bytes actually arrived, which is the detail needed to tell a dead endpoint from a slow one.
+        ACCLog(@"probe had no echo; continuing, the iAP2 detect phase will decide");
     }
 
     ACCLog(@"endpoint ready (%s)", endpoint->endpointUUID);
