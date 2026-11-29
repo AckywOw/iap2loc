@@ -79,7 +79,8 @@ final class AppSettings: ObservableObject {
 
     init() {
         verboseLog = store.bool(forKey: Key.verbose)
-        endpointProbe = store.object(forKey: Key.probe) as? Bool ?? true
+        // Off by default: the link's detect() owns the marker exchange (doc §13.2).
+        endpointProbe = store.object(forKey: Key.probe) as? Bool ?? false
         probeRequired = store.object(forKey: Key.probeRequired) as? Bool ?? false
         strictABI = store.object(forKey: Key.strictABI) as? Bool ?? true
         connectionType = store.object(forKey: Key.connectionType) as? Int ?? 0

@@ -15,7 +15,7 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
-/// Opaque endpoint handle: two socketpairs, a pump thread and the UUIDs of the published objects.
+/// Opaque endpoint handle: one socketpair, a pump thread and the UUIDs of the published objects.
 typedef struct ACCEndpoint *ACCEndpointRef;
 
 /// True when the private framework loaded and the transport client class exists.

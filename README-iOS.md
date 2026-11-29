@@ -76,8 +76,8 @@ xcodebuild -project iap2loc.xcodeproj -scheme iap2loc \
 
 | 层 | 位置 | 说明 |
 | --- | --- | --- |
-| 私有接口桥 | `ios/iap2loc/Transport/VirtualAccessoryShim.{h,m}` | `dlopen` CoreAccessories，先比对六条选择器的 `NSMethodSignature`，再建连接/端点（`publish:NO`）→ 单独 publish → 探测 → 泵线程 → 销毁 |
-| 传输 | `ios/iap2loc/Transport/VirtualAccessory.swift` | 两对 `socketpair`（出站由泵线程送 `processIncomingData:`，入站由三参数 data-out 回调 `(conn, endpoint, data)` 写入），`SO_NOSIGPIPE`、写超时、64 KB 缓冲 |
+| 私有接口桥 | `ios/iap2loc/Transport/VirtualAccessoryShim.{h,m}` | `dlopen` CoreAccessories，先比对六条选择器的 `NSMethodSignature`，再建连接/端点（`publish:NO`）→ 单独 publish → 起泵线程（可选探测）→ 销毁 |
+| 传输 | `ios/iap2loc/Transport/VirtualAccessory.swift` | **一个** `socketpair`：链路只碰 `fds[0]`（读+写），桥只碰 `fds[1]`（泵线程读、data-out 写）。写一端只能从另一端读到，所以不会读回自己 |
 | 协议 | `ios/iap2loc/Core/*.swift` | `Iap2Link`、`Csm`、`Identification`、`MfiSigner`、`Nmea`、`RoutePath`、`LocationTarget`、`LocationSession` 等，逐行对照 `Protocol/*.cs` |
 | 应用 | `ios/iap2loc/App/*` | 配置、身份仓库、会话管理、GPX、地点搜索、定位校验 |
 | 界面 | `ios/iap2loc/UI/*` | SwiftUI：控制台、地图、路径、收藏、日志、设置、引导、帮助 |
@@ -88,9 +88,10 @@ xcodebuild -project iap2loc.xcodeproj -scheme iap2loc \
 - **枚举值是经验值**：连接类型 0（虚拟）、传输类型 5（Generic）、协议 4（iAP2）没有公开文档，设置里可以改。文档明确虚拟端点**不能填 USB/蓝牙传输类型**。
 - **只有虚拟链路**：iOS 版不实现 USB 或蓝牙链路，识别里固定声明 USB 组件（16）只为满足 iOS 的必填项，从不声明组件 17。
 - **publish 单独调用**：创建时传 `publish:NO`，再显式 publish，让「端点已建」和「已发布」成为两个可观测状态。
-- **探测序列**：发布后发 `FF 55 02 00 EE 10` 并逐字节比对回显，最多 3 次；收不到就销毁端点并报「端点未就绪」，不硬着头皮握手。
+- **标记交换只做一次**：默认由 `Iap2Link` 的 detect 发起（`FF 55 02 00 EE 10`，15 秒窗口、每秒重发）。端点的独立探测默认关闭，只用于不启动会话时的单独诊断——两个都开会把回显读走，Detect 就等不到第二个 marker。
 - **`processIncomingData` 返回 NO 是致命错误**：泵线程随即标记端点失效并断开链路，不原地重试。
-- **探测不是唯一判据**：虚拟端点在某些系统上不回声时，探测默认只记一条告警，iAP2 链路自己会用 15 秒窗口再检测一次，并在失败时报告实际收到的字节数——这比停在「端点未就绪」更有诊断价值。要恢复文档的严格行为，打开设置里的「探测失败即中止」。
+- **发布后留 100 ms**：`publish` 返回后个别系统还没把端点挂到 iAP2 引擎，首次写太早会被丢掉（文档 §13.1(6)）。
+- **同一进程只发布一条连接**：两条会互踢（文档 §13.1(5)），所以 App 里启动新会话会先停掉旧的。
 - **单调时钟**：链路超时、退避、推流周期全部用 `mach_absolute_time`，不随用户改时间跳变。
 - **锁顺序**：推流路径先取目标再取订阅锁，最后才调用链路发送，避免与 reader 线程互锁。
 - **退出三步**：降级帧（HDOP 35）→ void 帧（质量 0、状态 V）→ iAP2 RST，再销毁端点，让系统主动丢弃这个源。
@@ -104,8 +105,8 @@ xcodebuild -project iap2loc.xcodeproj -scheme iap2loc \
 | §3 动态加载 / 预热 `sharedClient` | `ACCLoadOnce`、`ACCEndpointWarmUp`（启动时在后台预热） |
 | §4 ABI 校验 | `ACCSpecs` + `ACCSignatureMatches`，严格模式默认开启 |
 | §5 建连接 / 建端点 / 发布 | `ACCEndpointOpen`，`publish:NO` + `publishConnectionWithUUID:` |
-| §6 数据通路 | 两对 socketpair + 泵线程 + 三参数 data-out 回调 |
-| §7 端点探测 | `ACCProbe`，三次、逐字节比对；失败默认只告警，交给链路自检（可在设置里改为「失败即中止」） |
+| §6 数据通路 | 单 socketpair（链路 fds[0] / 桥 fds[1]）+ 泵线程 + 三参数 data-out 回调 |
+| §7 端点探测 | `ACCProbe` 三次逐字节比对，**默认关闭**（与链路 detect 二选一，见 §13.2） |
 | §8 识别 | `Identification.buildVirtual`：只声明定位消息（6=`FFFB`，7=`FFFA/FFFC`）、参数 9=0、组件 16「Location Transport」+ 22「GPS」 |
 | §8 生命周期 | Swift 侧串行队列；`ACCFreeEndpoint` 先停读、再断写、后销毁 |
 

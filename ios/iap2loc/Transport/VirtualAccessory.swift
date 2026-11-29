@@ -23,8 +23,12 @@ struct VirtualAccessoryOptions {
     var protocolType = 4
     /// Compare the runtime type encodings with the ones the shim calls with before sending anything.
     var strictSignature = true
-    /// Send the detect sequence and wait for the echo before handing the endpoint over.
-    var probe = true
+    /// Probe the endpoint from the shim before handing it over. **Off by default**: the detect
+    /// marker may be exchanged only once (ios-iap2-virtual-endpoint.md §13.2). The iAP2 link runs
+    /// the same exchange with a 15 s window, so a probe here would consume the echo and leave
+    /// Detect waiting for a second marker that never comes. Turn it on only to diagnose a dead
+    /// endpoint without starting a session.
+    var probe = false
     /// Treat a missing echo as fatal. Off by default: the iAP2 link repeats the same check with a
     /// much longer window and can tell "no bytes at all" from "bytes but no marker" in the log.
     var probeRequired = false

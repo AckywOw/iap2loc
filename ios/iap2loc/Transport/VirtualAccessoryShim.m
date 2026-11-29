@@ -6,7 +6,7 @@
 //
 //  Layout, after ios-iap2-virtual-endpoint.md:
 //    control plane  XPC  (sharedClient → createConnection → createEndpoint → publish)
-//    byte plane     two socketpairs (data-out handler writes in, pump thread reads out)
+//    byte plane     one socketpair: the link owns end 0, the bridge owns end 1 (see ACCMakeSocketPair)
 //    protocol plane iAP2 frames, handled above this file by Iap2Link
 //
 //  iOS only ever uses this virtual endpoint: there is no USB or Bluetooth link here.
@@ -294,10 +294,12 @@ static NSError *ACCError(NSInteger code, NSString *message) {
 #pragma mark - Endpoint
 
 struct ACCEndpoint {
-    int linkWrite;      // the link writes here, the pump reads it and hands it to the system
-    int toSystemRead;
-    int fromSystemRead; // the link reads here, the data-out handler writes it
-    int fromSystemWrite;
+    // One socketpair, split by direction rather than by pair:
+    //   write linkFD  → readable at bridgeFD; write bridgeFD → readable at linkFD.
+    // The link only touches linkFD, the bridge only touches bridgeFD, so each end reads exactly
+    // what the other one wrote and never its own bytes.
+    int linkFD;    // fds[0]: the link reads and writes here
+    int bridgeFD;  // fds[1]: the pump reads here, and the data-out handler writes here
 
     void *pumpThread;
     volatile int closed;
@@ -313,14 +315,68 @@ static void ACCConfigureSocket(int fd) {
     int size = 64 * 1024;
     setsockopt(fd, SOL_SOCKET, SO_SNDBUF, &size, sizeof(size));
     setsockopt(fd, SOL_SOCKET, SO_RCVBUF, &size, sizeof(size));
+    // Both ends write (the link to end 0, the data-out handler to end 1), so both need the timeout:
+    // the document only sets it on end 1, which leaves a full link buffer able to block forever.
     struct timeval timeout = {1, 500000};
     setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &timeout, sizeof(timeout));
 }
 
+/// One AF_UNIX pair carries both directions:
+///
+///     link send(fds[0]) ──► pump recv(fds[1]) ──► processIncomingData:
+///     link recv(fds[0]) ◄── data-out send(fds[1])
+///
+/// A byte written to one end is readable only at the other, so the link can never read back its
+/// own frames and the pump can never read the system's replies.
 static BOOL ACCMakeSocketPair(int pair[2]) {
     if (socketpair(AF_UNIX, SOCK_STREAM, 0, pair) != 0) { return NO; }
     ACCConfigureSocket(pair[0]);
     ACCConfigureSocket(pair[1]);
+    return YES;
+}
+
+/// Proves the two ends are wired the way the rest of this file assumes: what the link writes at
+/// linkFD must come out at bridgeFD (and vice versa). A reversed mapping would make the link read
+/// back its own frames and look like a working echo while the system never sees a byte
+/// (ios-iap2-virtual-endpoint.md §13.1(1)).
+///
+/// The 4 test bytes are consumed here, before the pump starts, so they never reach
+/// processIncomingData and the system never sees them.
+static BOOL ACCVerifyDirection(int linkFD, int bridgeFD) {
+    static const uint8_t pattern[4] = {0xA5, 0x5A, 0x01, 0x02};
+    if (send(linkFD, pattern, sizeof(pattern), 0) != (ssize_t)sizeof(pattern)) { return NO; }
+
+    uint8_t echo[sizeof(pattern)];
+    size_t got = 0;
+    NSDate *deadline = [NSDate dateWithTimeIntervalSinceNow:0.5];
+
+    while (got < sizeof(echo) && [deadline timeIntervalSinceNow] > 0) {
+        fd_set readable;
+        FD_ZERO(&readable);
+        FD_SET(bridgeFD, &readable);
+        struct timeval slice = {0, 50000};
+        int ready = select(bridgeFD + 1, &readable, NULL, NULL, &slice);
+        if (ready < 0) {
+            if (errno == EINTR) { continue; }
+            return NO;
+        }
+        if (ready == 0) { continue; }
+
+        ssize_t count = recv(bridgeFD, echo + got, sizeof(echo) - got, 0);
+        if (count > 0) { got += (size_t)count; continue; }
+        if (count < 0 && (errno == EINTR || errno == EAGAIN)) { continue; }
+        return NO;
+    }
+
+    if (got != sizeof(echo) || memcmp(echo, pattern, sizeof(pattern)) != 0) { return NO; }
+
+    // The reverse direction must be empty: if the link could read its own write, the 4 bytes would
+    // already be waiting at linkFD.
+    fd_set stray;
+    FD_ZERO(&stray);
+    FD_SET(linkFD, &stray);
+    struct timeval now = {0, 0};
+    if (select(linkFD + 1, &stray, NULL, NULL, &now) > 0) { return NO; }
     return YES;
 }
 
@@ -331,7 +387,7 @@ static void *ACCPumpMain(void *context) {
     uint8_t buffer[8192];
 
     while (!endpoint->closed) {
-        ssize_t count = recv(endpoint->toSystemRead, buffer, sizeof(buffer), 0);
+        ssize_t count = recv(endpoint->bridgeFD, buffer, sizeof(buffer), 0);
         if (count < 0) {
             if (errno == EINTR) { continue; }
             break;
@@ -344,7 +400,7 @@ static void *ACCPumpMain(void *context) {
             if (!ACCProcessIncoming(client, data, [NSString stringWithUTF8String:endpoint->endpointUUID])) {
                 ACCLog(@"processIncomingData → NO, the system dropped this endpoint");
                 endpoint->closed = 1;
-                shutdown(endpoint->linkWrite, SHUT_RDWR);
+                shutdown(endpoint->linkFD, SHUT_RDWR);
                 break;
             }
         }
@@ -357,10 +413,6 @@ static void *ACCPumpMain(void *context) {
 static BOOL ACCProbe(ACCEndpointRef endpoint, NSTimeInterval timeout) {
     static const uint8_t probe[6] = {0xFF, 0x55, 0x02, 0x00, 0xEE, 0x10};
 
-    // accessoryd attaches the iAP2 stack just after publish; probing in the same microsecond only
-    // wastes the first attempt.
-    usleep(120000);
-
     for (int attempt = 0; attempt < 3; attempt++) {
         if (endpoint->closed) { return NO; }
         if (!ACCEndpointWrite(endpoint, probe, sizeof(probe))) { return NO; }
@@ -372,16 +424,16 @@ static BOOL ACCProbe(ACCEndpointRef endpoint, NSTimeInterval timeout) {
         while (got < sizeof(echo) && [deadline timeIntervalSinceNow] > 0) {
             fd_set readable;
             FD_ZERO(&readable);
-            FD_SET(endpoint->fromSystemRead, &readable);
+            FD_SET(endpoint->linkFD, &readable);
             struct timeval slice = {0, 100000};
-            int ready = select(endpoint->fromSystemRead + 1, &readable, NULL, NULL, &slice);
+            int ready = select(endpoint->linkFD + 1, &readable, NULL, NULL, &slice);
             if (ready < 0) {
                 if (errno == EINTR) { continue; }
                 return NO;
             }
             if (ready == 0) { continue; }
 
-            ssize_t count = recv(endpoint->fromSystemRead, echo + got, sizeof(echo) - got, 0);
+            ssize_t count = recv(endpoint->linkFD, echo + got, sizeof(echo) - got, 0);
             if (count > 0) {
                 got += (size_t)count;
                 continue;
@@ -410,9 +462,9 @@ static void ACCFreeEndpoint(ACCEndpointRef endpoint) {
     // The data-out handler checks `closed` before touching anything; marking it here, before the
     // system objects go away, keeps a late callback from writing into a channel we are tearing down.
     // Order matters: wake the pump first, join it, then let the system drop its objects, and only
-    // then close the descriptors it may still be writing to.
-    if (endpoint->toSystemRead >= 0) { shutdown(endpoint->toSystemRead, SHUT_RDWR); }
-    if (endpoint->fromSystemWrite >= 0) { shutdown(endpoint->fromSystemWrite, SHUT_RDWR); }
+    // then close the descriptors it may still be writing to. Shutting the bridge end down wakes the
+    // blocked recv and also turns the link's read into EOF, so no side keeps waiting on the other.
+    if (endpoint->bridgeFD >= 0) { shutdown(endpoint->bridgeFD, SHUT_RDWR); }
 
     if (endpoint->pumpThread != NULL) {
         pthread_join((pthread_t)endpoint->pumpThread, NULL);
@@ -427,9 +479,8 @@ static void ACCFreeEndpoint(ACCEndpointRef endpoint) {
         ACCDestroyConnection(client, [NSString stringWithUTF8String:endpoint->connectionUUID]);
     }
 
-    int descriptors[4] = {endpoint->linkWrite, endpoint->toSystemRead,
-                          endpoint->fromSystemRead, endpoint->fromSystemWrite};
-    for (int index = 0; index < 4; index++) {
+    int descriptors[2] = {endpoint->linkFD, endpoint->bridgeFD};
+    for (int index = 0; index < 2; index++) {
         if (descriptors[index] >= 0) { close(descriptors[index]); }
     }
 
@@ -500,20 +551,25 @@ ACCEndpointRef ACCEndpointOpen(NSInteger connectionType,
 
     ACCConnectToServerIfNeeded(client);
 
-    int outbound[2] = {-1, -1};
-    int inbound[2] = {-1, -1};
-    if (!ACCMakeSocketPair(outbound) || !ACCMakeSocketPair(inbound)) {
-        if (outbound[0] >= 0) { close(outbound[0]); }
-        if (outbound[1] >= 0) { close(outbound[1]); }
+    int pair[2] = {-1, -1};
+    if (!ACCMakeSocketPair(pair)) {
+        if (pair[0] >= 0) { close(pair[0]); }
+        if (pair[1] >= 0) { close(pair[1]); }
         if (error) { *error = ACCError(5, @"socketpair 创建失败"); }
         return NULL;
     }
 
     ACCEndpointRef endpoint = calloc(1, sizeof(struct ACCEndpoint));
-    endpoint->linkWrite = outbound[1];
-    endpoint->toSystemRead = outbound[0];
-    endpoint->fromSystemRead = inbound[0];
-    endpoint->fromSystemWrite = inbound[1];
+    endpoint->linkFD = pair[0];
+    endpoint->bridgeFD = pair[1];
+    ACCLog(@"socketpair link=%d bridge=%d", endpoint->linkFD, endpoint->bridgeFD);
+
+    if (!ACCVerifyDirection(endpoint->linkFD, endpoint->bridgeFD)) {
+        if (error) { *error = ACCError(5, @"socketpair 方向自检失败：链路端与桥端接反"); }
+        ACCFreeEndpoint(endpoint);
+        return NULL;
+    }
+    ACCLog(@"socketpair direction ok");
 
     // A fresh identifier on every creation: the system book-keeps by UUID and a reused value can
     // resolve to an object that was already destroyed.
@@ -544,7 +600,7 @@ ACCEndpointRef ACCEndpointOpen(NSInteger connectionType,
         const uint8_t *bytes = (const uint8_t *)data.bytes;
         size_t remaining = (size_t)data.length;
         while (remaining > 0) {
-            ssize_t written = send(target->fromSystemWrite, bytes, remaining, 0);
+            ssize_t written = send(target->bridgeFD, bytes, remaining, 0);
             if (written > 0) {
                 bytes += written;
                 remaining -= (size_t)written;
@@ -552,7 +608,7 @@ ACCEndpointRef ACCEndpointOpen(NSInteger connectionType,
             }
             if (written < 0 && errno == EINTR) { continue; }
             target->closed = 1;
-            shutdown(target->linkWrite, SHUT_RDWR);
+            shutdown(target->linkFD, SHUT_RDWR);
             break;
         }
     };
@@ -598,9 +654,14 @@ ACCEndpointRef ACCEndpointOpen(NSInteger connectionType,
         return NULL;
     }
 
-    // The pump must be running *before* the probe: the probe writes into the outbound socketpair,
-    // and only the pump hands those bytes to processIncomingData. Starting it afterwards leaves the
-    // detect sequence sitting in the pipe, the system never sees it, and the echo never comes.
+    // ios-iap2-virtual-endpoint.md §13.1(6): on some builds the endpoint is not attached to the
+    // iAP2 engine the instant publish returns, and the first marker written too early is dropped.
+    // Waiting here covers the link's first marker as well as the optional probe.
+    usleep(100000);
+
+    // The pump must be running *before* the probe: the probe writes into the link end, and only the
+    // pump hands those bytes to processIncomingData. Starting it afterwards leaves the detect
+    // sequence sitting in the pipe, the system never sees it, and the echo never comes.
     pthread_t thread;
     if (pthread_create(&thread, NULL, ACCPumpMain, endpoint) != 0) {
         if (error) { *error = ACCError(10, @"无法启动端点泵线程"); }
@@ -634,13 +695,13 @@ ssize_t ACCEndpointRead(ACCEndpointRef endpoint, void *buffer, size_t length) {
 
     fd_set readable;
     FD_ZERO(&readable);
-    FD_SET(endpoint->fromSystemRead, &readable);
+    FD_SET(endpoint->linkFD, &readable);
     struct timeval slice = {0, 100000};
-    int ready = select(endpoint->fromSystemRead + 1, &readable, NULL, NULL, &slice);
+    int ready = select(endpoint->linkFD + 1, &readable, NULL, NULL, &slice);
     if (ready < 0) { return errno == EINTR ? 0 : -1; }
     if (ready == 0) { return endpoint->closed ? -1 : 0; }
 
-    ssize_t count = recv(endpoint->fromSystemRead, buffer, length, 0);
+    ssize_t count = recv(endpoint->linkFD, buffer, length, 0);
     if (count == 0) { return -1; }
     if (count < 0) { return (errno == EINTR || errno == EAGAIN) ? 0 : -1; }
     return count;
@@ -654,7 +715,7 @@ BOOL ACCEndpointWrite(ACCEndpointRef endpoint, const void *buffer, size_t length
     NSDate *deadline = [NSDate dateWithTimeIntervalSinceNow:1.5];
 
     while (remaining > 0) {
-        ssize_t written = send(endpoint->linkWrite, bytes, remaining, 0);
+        ssize_t written = send(endpoint->linkFD, bytes, remaining, 0);
         if (written > 0) {
             bytes += written;
             remaining -= (size_t)written;

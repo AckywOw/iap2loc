@@ -206,8 +206,16 @@ final class AppModel: ObservableObject {
         // iOS only has the virtual endpoint, so the identification always declares the USB
         // component: iOS rejects 0x1D01 when neither 16 nor 17 is present.
         let profile = config.effectiveProfile
+
+        // Two published connections in one process kick each other off the iAP2 engine
+        // (ios-iap2-virtual-endpoint.md §13.1(5)), and both would drive the same system location,
+        // so starting a session replaces the running one instead of adding a second endpoint.
+        if !sessions.isEmpty {
+            manager.stopAll()
+        }
+
         let request = RunRequest(
-            label: "虚拟配件 \(sessions.count + 1)",
+            label: "虚拟配件 1",
             rate: draft.rate,
             identityDirectory: nil,
             transportComponent: .usb,
