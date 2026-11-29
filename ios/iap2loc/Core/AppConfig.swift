@@ -165,6 +165,7 @@ final class AppConfig {
     private func saveLocked() {
         do {
             let profile = accessory
+            let adapter: Any = profile.adapterAddress as Any? ?? NSNull()
             let root: [String: Any] = [
                 "randomizeIdentity": randomizeIdentity,
                 "randomizeAdapter": randomizeAdapter,
@@ -175,7 +176,7 @@ final class AppConfig {
                     "serial": profile.serial,
                     "firmware": profile.firmware,
                     "hardware": profile.hardware,
-                    "adapterAddress": profile.adapterAddress ?? NSNull(),
+                    "adapterAddress": adapter,
                 ],
                 "favorites": favorites.map { favorite in
                     [
@@ -183,8 +184,8 @@ final class AppConfig {
                         "name": favorite.name,
                         "latitude": favorite.latitude,
                         "longitude": favorite.longitude,
-                        "altitude": favorite.altitude ?? NSNull(),
-                        "accuracy": favorite.accuracy ?? NSNull(),
+                        "altitude": favorite.altitude as Any? ?? NSNull(),
+                        "accuracy": favorite.accuracy as Any? ?? NSNull(),
                     ] as [String: Any]
                 },
             ]

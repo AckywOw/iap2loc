@@ -14,7 +14,7 @@ extension Array where Element == UInt8 {
 
     func sub(_ start: Int, _ end: Int) -> Bytes {
         if start >= end || start < 0 || start >= count { return [] }
-        return Array(self[start..<min(end, count)])
+        return Array(self[start..<Swift.min(end, count)])
     }
 
     func sub(_ start: Int) -> Bytes { sub(start, count) }
