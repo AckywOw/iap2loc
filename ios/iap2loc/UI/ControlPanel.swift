@@ -15,6 +15,16 @@ struct ControlPanel: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.verticalSizeClass) private var verticalSizeClass
 
+    @State private var collapsedHeight: CGFloat = 200
+    @State private var dragStartHeight: CGFloat?
+    @State private var dragOffset: CGFloat = 0
+    private var upperHeight: CGFloat { max(maxHeight, collapsedHeight) }
+    private var interactiveHeight: CGFloat {
+        let start = dragStartHeight ?? (expanded ? upperHeight : collapsedHeight)
+        return min(upperHeight, max(collapsedHeight, start - dragOffset))
+    }
+    private var showsDetails: Bool { expanded || (dragStartHeight != nil && interactiveHeight > collapsedHeight + 1) }
+
     private var shape: RoundedRectangle {
         RoundedRectangle(cornerRadius: AppTheme.panelRadius, style: .continuous)
     }
@@ -30,18 +40,21 @@ struct ControlPanel: View {
             ScrollView {
                 VStack(spacing: 14) {
                     summary
-                    if expanded { details }
+                    if showsDetails { details }
                 }
                 .padding(.horizontal, 16)
                 .padding(.top, 8)
                 .padding(.bottom, 16)
             }
-            .frame(height: maxHeight)
+            .frame(height: dragStartHeight != nil ? interactiveHeight : upperHeight)
             .accessibilityIdentifier("console.panel.details")
         } else {
             VStack(spacing: 14) {
-                summary
-                if expanded {
+                VStack(spacing: 14) { summary }
+                    .background(GeometryReader { geometry in
+                        Color.clear.preference(key: CollapsedPanelHeight.self, value: geometry.size.height + 24)
+                    })
+                if showsDetails {
                     ScrollView {
                         details.padding(.bottom, 4)
                     }
@@ -51,7 +64,9 @@ struct ControlPanel: View {
             .padding(.horizontal, 16)
             .padding(.top, 8)
             .padding(.bottom, 16)
-            .frame(height: expanded ? maxHeight : nil)
+            .frame(height: expanded || dragStartHeight != nil ? interactiveHeight : nil, alignment: .top)
+            .onPreferenceChange(CollapsedPanelHeight.self) { if $0 > 0 { collapsedHeight = $0 } }
+            .clipped()
         }
     }
 
@@ -70,17 +85,32 @@ struct ControlPanel: View {
             toggle()
         } label: {
             Capsule()
-                .fill(Color.white.opacity(0.26))
+                .fill(AppTheme.secondary.opacity(0.5))
                 .frame(width: 38, height: 5)
                 .frame(maxWidth: .infinity, minHeight: 44)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .simultaneousGesture(
-            DragGesture(minimumDistance: 10).onEnded { value in
-                if value.translation.height < -28 { setExpanded(true) }
-                if value.translation.height > 28 { setExpanded(false) }
-            }
+        .highPriorityGesture(
+            DragGesture(minimumDistance: 8)
+                .onChanged { value in
+                    var transaction = Transaction()
+                    transaction.animation = nil
+                    withTransaction(transaction) {
+                        if dragStartHeight == nil { dragStartHeight = expanded ? upperHeight : collapsedHeight }
+                        dragOffset = value.translation.height
+                    }
+                }
+                .onEnded { value in
+                    let initial = dragStartHeight ?? (expanded ? upperHeight : collapsedHeight)
+                    let projectedHeight = initial - value.predictedEndTranslation.height
+                    let destination = projectedHeight > (collapsedHeight + upperHeight) / 2
+                    withAnimation(reduceMotion ? nil : .interactiveSpring(response: 0.38, dampingFraction: 0.86)) {
+                        expanded = destination
+                        dragStartHeight = nil
+                        dragOffset = 0
+                    }
+                }
         )
         .accessibilityLabel(expanded ? "收起控制面板" : "展开控制面板")
         .accessibilityIdentifier("console.panel.toggle")
@@ -92,7 +122,7 @@ struct ControlPanel: View {
 
     private func setExpanded(_ value: Bool) {
         guard expanded != value else { return }
-        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.26)) { expanded = value }
+        withAnimation(reduceMotion ? nil : .interactiveSpring(response: 0.38, dampingFraction: 0.86)) { expanded = value }
     }
 
     // MARK: - Target
@@ -190,7 +220,7 @@ struct ControlPanel: View {
         case .stopping:
             HStack(spacing: 10) {
                 ProgressView()
-                    .tint(.white)
+                    .tint(AppTheme.text)
                 Text("正在停止…")
                     .font(.headline)
                     .foregroundStyle(AppTheme.text)
@@ -203,7 +233,7 @@ struct ControlPanel: View {
             Button { model.stopLocation() } label: {
                 Label("停止定位", systemImage: "stop.fill")
                     .font(.headline)
-                    .foregroundStyle(AppTheme.background)
+                    .foregroundStyle(AppTheme.onAccent)
                     .frame(maxWidth: .infinity, minHeight: 32)
             }
             .locationActionStyle(destructive: true)
@@ -219,7 +249,7 @@ struct ControlPanel: View {
             } label: {
                 Label(model.locationState.isFailed ? "重新连接" : "启动定位", systemImage: "play.fill")
                     .font(.headline)
-                    .foregroundStyle(model.targetSelected ? AppTheme.background : AppTheme.secondary)
+                    .foregroundStyle(model.targetSelected ? AppTheme.onAccent : AppTheme.secondary)
                     .frame(maxWidth: .infinity, minHeight: 32)
             }
             .locationActionStyle()
@@ -343,4 +373,9 @@ private extension LocationRunState {
         if case .failed = self { return true }
         return false
     }
+}
+
+private struct CollapsedPanelHeight: PreferenceKey {
+    static let defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
 }

@@ -134,7 +134,7 @@ final class InterfaceTests: XCTestCase {
         XCTAssertTrue(app.buttons["console.start"].isEnabled)
         app.buttons["console.start"].tap()
         XCTAssertTrue(app.buttons["console.start"].waitForExistence(timeout: 10))
-        XCTAssertEqual(app.buttons["console.status"].label, "定位状态：连接异常")
+        XCTAssertEqual(app.buttons["console.status"].label, "定位状态：未认证")
         capture("07-endpoint-unavailable")
         app.buttons["console.status"].tap()
         XCTAssertTrue(app.navigationBars["定位状态"].waitForExistence(timeout: 5))
@@ -217,6 +217,47 @@ final class InterfaceTests: XCTestCase {
         XCTAssertEqual(XCTWaiter.wait(for: [changed], timeout: 5), .completed)
         verbose.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
         capture("13-runtime")
+    }
+
+    func testAppearanceAndContinuousPanelDrag() {
+        launch()
+        let handle = app.buttons["console.panel.toggle"]
+        let initialY = handle.frame.midY
+        let origin = handle.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        origin.press(forDuration: 0.15, thenDragTo: origin.withOffset(CGVector(dx: 0, dy: -160)))
+        XCTAssertEqual(handle.label, "收起控制面板")
+        XCTAssertLessThan(handle.frame.midY, initialY)
+        capture("20-panel-drag-expanded")
+        let expanded = handle.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        expanded.press(forDuration: 0.15, thenDragTo: expanded.withOffset(CGVector(dx: 0, dy: 180)))
+        XCTAssertEqual(handle.label, "展开控制面板")
+
+        app.tabBars.buttons["设置"].tap()
+        let appearance = app.buttons["settings.appearance"]
+        reveal(appearance)
+        appearance.tap()
+        app.buttons["appearance.light"].tap()
+        XCTAssertEqual(app.buttons["appearance.light"].value as? String, "已选择")
+        capture("21-appearance-light")
+        app.tabBars.buttons["控制台"].tap()
+        capture("22-console-light")
+        app.tabBars.buttons["日志"].tap()
+        capture("23-logs-light")
+        app.terminate()
+        app.launch()
+        app.tabBars.buttons["设置"].tap()
+        reveal(appearance)
+        appearance.tap()
+        XCTAssertEqual(app.buttons["appearance.light"].value as? String, "已选择")
+        app.buttons["appearance.dark"].tap()
+        app.tabBars.buttons["控制台"].tap()
+        capture("24-console-dark")
+        app.tabBars.buttons["设置"].tap()
+        app.buttons["appearance.system"].tap()
+        XCTAssertEqual(app.buttons["appearance.system"].value as? String, "已选择")
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        app.swipeUp()
+        capture("25-settings-brand")
     }
 
     func testAccessibilityTextAndLandscape() {
