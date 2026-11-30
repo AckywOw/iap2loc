@@ -105,7 +105,7 @@ struct ConsoleView: View {
             route: model.targetSelected && model.draft.mode == .path ? model.route.map { MapDatum.map($0.point) } : [],
             mode: model.draft.mode,
             showsTarget: model.targetSelected,
-            reportedLocation: model.reportedLocation,
+            showsSystemLocation: model.reporter.isAuthorized && model.reportedLocation != nil,
             recenterToken: model.mapRecenterToken,
             allowsSelection: !(showSearch || showConnection || showConfig || showRoute || showFavoritePrompt),
             selectionBounds: mapViewport,

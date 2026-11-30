@@ -10,7 +10,7 @@ struct MapPicker: UIViewRepresentable {
     var mode: TargetMode
     /// False after the user clears the target: keep the camera, hide the pin.
     var showsTarget = true
-    var reportedLocation: ReportedLocation? = nil
+    var showsSystemLocation = false
     /// Increment to ask the map to centre on the target again.
     var recenterToken: Int
     /// SwiftUI glass surfaces render above the map. Never treat their touches as map selection.
@@ -31,7 +31,7 @@ struct MapPicker: UIViewRepresentable {
         map.pointOfInterestFilter = .excludingAll
         map.overrideUserInterfaceStyle = colorScheme == .dark ? .dark : .light
         map.preferredConfiguration = MKStandardMapConfiguration(elevationStyle: .flat, emphasisStyle: .muted)
-        map.tintColor = UIColor(AppTheme.cyan)
+        map.tintColor = .systemBlue
         map.accessibilityIdentifier = "console.map"
 
         let tap = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.handleTap(_:)))
@@ -55,6 +55,7 @@ struct MapPicker: UIViewRepresentable {
         context.coordinator.parent = self
         mapView.overrideUserInterfaceStyle = colorScheme == .dark ? .dark : .light
         mapView.isUserInteractionEnabled = allowsSelection
+        mapView.showsUserLocation = showsSystemLocation
 
         if context.coordinator.lastRecenterToken != recenterToken {
             context.coordinator.lastRecenterToken = recenterToken
@@ -64,7 +65,7 @@ struct MapPicker: UIViewRepresentable {
 
         context.coordinator.rebuild(on: mapView, target: target, route: route, mode: mode,
                                     showsTarget: showsTarget)
-        context.coordinator.updateReported(on: mapView, fix: reportedLocation)
+        context.coordinator.updateUserLocationVisibility(on: mapView)
     }
 
     final class Coordinator: NSObject, MKMapViewDelegate, UIGestureRecognizerDelegate {
@@ -75,9 +76,6 @@ struct MapPicker: UIViewRepresentable {
         private var drawnTarget: CLLocationCoordinate2D?
         private var drawnMode: TargetMode = .point
         private var drawnShowsTarget = true
-        private var drawnReported: ReportedLocation?
-        private var reportedAnnotation: ReportedAnnotation?
-        private var accuracyCircle: MKCircle?
 
         init(_ parent: MapPicker) {
             self.parent = parent
@@ -146,26 +144,14 @@ struct MapPicker: UIViewRepresentable {
             updateOverlap(on: mapView)
         }
 
-        func updateReported(on mapView: MKMapView, fix: ReportedLocation?) {
-            let visible = fix.flatMap { $0.isVisible(at: Date()) ? $0 : nil }
-            guard visible != drawnReported else { updateOverlap(on: mapView); return }
-            if let circle = accuracyCircle { mapView.removeOverlay(circle); accuracyCircle = nil }
-            if let fix = visible {
-                let annotation = reportedAnnotation ?? ReportedAnnotation()
-                annotation.coordinate = fix.coordinate
-                annotation.title = "系统定位"
-                annotation.subtitle = String(format: "精度 ±%.0f m", fix.accuracy)
-                if reportedAnnotation == nil { mapView.addAnnotation(annotation) }
-                reportedAnnotation = annotation
-                let circle = MKCircle(center: fix.coordinate, radius: fix.accuracy)
-                accuracyCircle = circle
-                mapView.addOverlay(circle, level: .aboveRoads)
-            } else if let annotation = reportedAnnotation {
-                mapView.removeAnnotation(annotation)
-                reportedAnnotation = nil
-            }
-            drawnReported = visible
+        func updateUserLocationVisibility(on mapView: MKMapView) {
+            let fix = mapView.userLocation.location.flatMap { ReportedLocation($0) }
+            mapView.view(for: mapView.userLocation)?.isHidden = !mapView.showsUserLocation || fix?.isVisible(at: Date()) != true
             updateOverlap(on: mapView)
+        }
+
+        func mapView(_ mapView: MKMapView, didUpdate userLocation: MKUserLocation) {
+            updateUserLocationVisibility(on: mapView)
         }
 
         func mapView(_ mapView: MKMapView, regionDidChangeAnimated animated: Bool) { updateOverlap(on: mapView) }
@@ -174,23 +160,17 @@ struct MapPicker: UIViewRepresentable {
             for target in mapView.annotations.compactMap({ $0 as? TargetAnnotation }) {
                 guard let view = mapView.view(for: target) as? TargetAnnotationView else { continue }
                 let targetPoint = mapView.convert(target.coordinate, toPointTo: mapView)
-                let overlaps = reportedAnnotation.map {
+                let fix = mapView.userLocation.location.flatMap { ReportedLocation($0) }
+                let overlaps = mapView.showsUserLocation && fix?.isVisible(at: Date()) == true && fix.map {
                     let reportedPoint = mapView.convert($0.coordinate, toPointTo: mapView)
                     return hypot(reportedPoint.x - targetPoint.x, reportedPoint.y - targetPoint.y) < 22
-                } ?? false
+                } == true
                 view.showsReportedCentre = overlaps
             }
         }
 
 
         func mapView(_ mapView: MKMapView, rendererFor overlay: MKOverlay) -> MKOverlayRenderer {
-            if let circle = overlay as? MKCircle {
-                let renderer = MKCircleRenderer(circle: circle)
-                renderer.fillColor = UIColor.systemBlue.withAlphaComponent(0.09)
-                renderer.strokeColor = UIColor.systemBlue.withAlphaComponent(0.35)
-                renderer.lineWidth = 1
-                return renderer
-            }
             if let polyline = overlay as? MKPolyline {
                 let renderer = MKPolylineRenderer(polyline: polyline)
                 renderer.strokeColor = UIColor(AppTheme.cyan)
@@ -202,17 +182,19 @@ struct MapPicker: UIViewRepresentable {
         }
 
         func mapView(_ mapView: MKMapView, viewFor annotation: MKAnnotation) -> MKAnnotationView? {
-            guard !(annotation is MKUserLocation) else { return nil }
-            if annotation is ReportedAnnotation {
-                let view = mapView.dequeueReusableAnnotationView(withIdentifier: "reported")
-                    ?? ReportedAnnotationView(annotation: annotation, reuseIdentifier: "reported")
+            if annotation is MKUserLocation {
+                let identifier = "system-user-location"
+                let view = mapView.dequeueReusableAnnotationView(withIdentifier: identifier) as? MKUserLocationView
+                    ?? MKUserLocationView(annotation: annotation, reuseIdentifier: identifier)
                 view.annotation = annotation
+                view.tintColor = .systemBlue
+                view.displayPriority = .required
+                view.zPriority = .max
                 view.canShowCallout = true
                 view.accessibilityIdentifier = "console.reported.marker"
                 view.accessibilityLabel = "系统定位"
-                view.accessibilityValue = annotation.subtitle ?? ""
-                view.displayPriority = .required
-                view.zPriority = .max
+                let fix = (annotation as? MKUserLocation)?.location.flatMap { ReportedLocation($0) }
+                view.isHidden = !mapView.showsUserLocation || fix?.isVisible(at: Date()) != true
                 return view
             }
             let identifier = "target"
@@ -232,24 +214,6 @@ struct MapPicker: UIViewRepresentable {
 
 /// The centre of the reticle is the exact map coordinate; no continuous animation.
 final class TargetAnnotation: MKPointAnnotation {}
-final class ReportedAnnotation: MKPointAnnotation {}
-
-private final class ReportedAnnotationView: MKAnnotationView {
-    override init(annotation: MKAnnotation?, reuseIdentifier: String?) {
-        super.init(annotation: annotation, reuseIdentifier: reuseIdentifier)
-        frame = CGRect(x: 0, y: 0, width: 18, height: 18)
-        backgroundColor = .systemBlue
-        layer.cornerRadius = 9
-        layer.borderColor = UIColor.white.cgColor
-        layer.borderWidth = 3
-        layer.shadowColor = UIColor.black.cgColor
-        layer.shadowOpacity = 0.2
-        layer.shadowRadius = 4
-        isAccessibilityElement = true
-    }
-    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
-}
-
 private final class TargetAnnotationView: MKAnnotationView {
     private let core = UIView(frame: CGRect(x: 17, y: 17, width: 30, height: 30))
     private let dot = UIView(frame: CGRect(x: 28, y: 28, width: 8, height: 8))

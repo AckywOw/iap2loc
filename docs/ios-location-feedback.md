@@ -4,7 +4,7 @@
 
 The console, details and Live Activity consume LocationStatusStore's snapshot. Four states are derived from actual credential inspection, coordinator connection/running state and CLLocation.sourceInformation.isProducedByAccessory. A connected endpoint alone never proves adoption. A system fix must be newer than the current connection, no more than 30 seconds old and carry the accessory source flag to confirm adoption. Missing, invalid or rejected credentials show 未认证. A disconnected or stopped accessory shows 未启动; a connected accessory without valid adoption feedback shows 未生效.
 
-The separate ReportedLocation value preserves the raw coordinate, timestamp, horizontal accuracy and source flags. The map draws fresh fixes with accuracy within 500 metres and a matching accuracy circle. Less accurate, expired or invalid fixes are hidden on the map; accuracy does not change the source flag or negate confirmed system adoption. A target change cannot change this value; target and reported annotations coexist, including at identical coordinates. When close on screen, the target reticle opens its centre to keep the system dot visible without moving either coordinate.
+The separate ReportedLocation value preserves the raw coordinate, timestamp, horizontal accuracy and source flags. The map uses MapKit's native MKUserLocation/MKUserLocationView and its real Core Location feed. Fresh fixes within 500 metres enable the native system marker and accuracy presentation. Less accurate, expired or invalid fixes are hidden on the map; accuracy does not change the source flag or negate confirmed system adoption. A target change cannot change this value; target and native user-location annotations coexist, including at identical coordinates. When close on screen, the target reticle opens its centre to keep the native system dot visible without moving either coordinate. No custom system-dot geometry, arrow, guessed direction, private MapKit selector or forced camera tracking is used. The native control follows the installed OS and authorization level. The public default MapKit style is not a pixel-level guarantee of the Apple Maps app's private presentation, especially heading while freely browsing. Keep the legend until that full equivalence is verified on hardware.
 
 ## Native coordinate boundary
 
@@ -28,6 +28,8 @@ Hardware checks still required: import an actual valid MFi identity; confirm man
 
 ## Primary references
 
+- [Native MKUserLocationView style](https://developer.apple.com/documentation/mapkit/mkuserlocationview)
+- [MapKit user location and its Core Location source](https://developer.apple.com/documentation/mapkit/mkmapview/showsuserlocation)
 - [CLLocationCoordinate2D reference frame](https://developer.apple.com/documentation/corelocation/cllocationcoordinate2d)
 - [CLLocation and source information](https://developer.apple.com/documentation/corelocation/cllocation)
 - [isProducedByAccessory](https://developer.apple.com/documentation/corelocation/cllocationsourceinformation/isproducedbyaccessory)
