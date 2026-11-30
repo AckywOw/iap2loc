@@ -15,6 +15,7 @@ struct ConsoleView: View {
     @State private var favoriteName = ""
     @State private var panelExpanded = false
     @Environment(\.verticalSizeClass) private var verticalSizeClass
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         ZStack {
@@ -71,7 +72,7 @@ struct ConsoleView: View {
         }
         .onChange(of: model.target.mode) { mode in
             guard mode == .path, !panelExpanded else { return }
-            withAnimation(.easeInOut(duration: 0.26)) { panelExpanded = true }
+            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.26)) { panelExpanded = true }
         }
     }
 
@@ -129,14 +130,16 @@ struct ConsoleView: View {
     // MARK: - Header
 
     private var header: some View {
-        VStack(spacing: 10) {
-            HStack(spacing: 8) {
-                statusCapsule
-                Spacer(minLength: 8)
-                circleButton("terminal", label: "日志", identifier: "console.logs") { tab = 1 }
-                circleButton("gearshape", label: "设置", identifier: "console.settings") { tab = 2 }
+        GlassGroup {
+            VStack(spacing: 10) {
+                HStack(spacing: 8) {
+                    statusCapsule
+                    Spacer(minLength: 8)
+                    circleButton("terminal", label: "日志", identifier: "console.logs") { tab = 1 }
+                    circleButton("gearshape", label: "设置", identifier: "console.settings") { tab = 2 }
+                }
+                searchBar
             }
-            searchBar
         }
     }
 
@@ -164,7 +167,7 @@ struct ConsoleView: View {
             .padding(.horizontal, 13)
             .padding(.vertical, 7)
             .frame(minHeight: 40)
-            .liquidGlass(in: Capsule())
+            .liquidGlass(in: Capsule(), interactive: true)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("console.status")
@@ -199,7 +202,7 @@ struct ConsoleView: View {
                 .padding(.horizontal, 15)
                 .padding(.vertical, 12)
                 .frame(minHeight: 44)
-                .liquidGlass(in: Capsule())
+                .liquidGlass(in: Capsule(), interactive: true)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("console.search")
@@ -207,7 +210,7 @@ struct ConsoleView: View {
 
             if model.targetSelected {
                 circleButton("xmark", label: "清除目标位置", identifier: "console.search.clear") {
-                    withAnimation(.easeInOut(duration: 0.2)) { model.clearTarget() }
+                    model.clearTarget()
                 }
             }
         }
@@ -220,7 +223,7 @@ struct ConsoleView: View {
                 .font(.system(size: 15, weight: .semibold))
                 .foregroundStyle(AppTheme.text)
                 .frame(width: 44, height: 44)
-                .liquidGlass(in: Circle())
+                .liquidGlass(in: Circle(), interactive: true)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label)
@@ -230,7 +233,8 @@ struct ConsoleView: View {
     // MARK: - Map controls
 
     private var mapButtons: some View {
-        VStack(spacing: 10) {
+        GlassGroup {
+          VStack(spacing: 10) {
             Button {
                 model.recenterOnTarget()
             } label: {
@@ -238,7 +242,7 @@ struct ConsoleView: View {
                     .font(.system(size: 17, weight: .semibold))
                     .foregroundStyle(AppTheme.text)
                     .frame(width: 44, height: 44)
-                    .liquidGlass(in: Circle())
+                    .liquidGlass(in: Circle(), interactive: true)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("回到目标位置")
@@ -251,11 +255,12 @@ struct ConsoleView: View {
                     .font(.system(size: 16, weight: .semibold))
                     .foregroundStyle(AppTheme.accent)
                     .frame(width: 44, height: 44)
-                    .liquidGlass(in: Circle())
+                    .liquidGlass(in: Circle(), interactive: true)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("使用当前位置")
             .accessibilityIdentifier("console.device")
+          }
         }
     }
 }

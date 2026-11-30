@@ -175,8 +175,10 @@ struct ControlPanel: View {
         case .running:
             Button { model.stopLocation() } label: {
                 Label("停止定位", systemImage: "stop.fill")
+                    .font(.headline)
+                    .frame(maxWidth: .infinity, minHeight: 32)
             }
-            .buttonStyle(ControlActionStyle(kind: .stop))
+            .locationActionStyle(destructive: true)
             .accessibilityIdentifier("console.stop")
 
         case .idle, .failed:
@@ -188,8 +190,10 @@ struct ControlPanel: View {
                 }
             } label: {
                 Label(model.locationState.isFailed ? "重新连接" : "启动定位", systemImage: "play.fill")
+                    .font(.headline)
+                    .frame(maxWidth: .infinity, minHeight: 32)
             }
-            .buttonStyle(ControlActionStyle(kind: .start))
+            .locationActionStyle()
             .disabled(!model.targetSelected)
             .accessibilityIdentifier("console.start")
         }

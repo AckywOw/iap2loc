@@ -25,15 +25,23 @@ extension View {
     /// Native Liquid Glass when the SDK has it, otherwise the system blur material. Never a hand
     /// drawn translucent rectangle: on iOS 26 the glass curves and refracts the map underneath.
     @ViewBuilder
-    func liquidGlass<S: Shape>(in shape: S) -> some View {
+    func liquidGlass<S: Shape>(in shape: S, interactive: Bool = false) -> some View {
+        modifier(GlassSurface(shape: shape, interactive: interactive))
+    }
+
+    @ViewBuilder
+    func locationActionStyle(destructive: Bool = false) -> some View {
         #if compiler(>=6.2)
         if #available(iOS 26.0, *) {
-            self.glassEffect(.regular, in: shape)
+            self.buttonStyle(.glassProminent).tint(destructive ? AppTheme.error : AppTheme.accent)
+                .controlSize(.large).buttonBorderShape(.capsule)
         } else {
-            self.background(.ultraThinMaterial, in: shape)
+            self.buttonStyle(.borderedProminent).tint(destructive ? AppTheme.error : AppTheme.accent)
+                .controlSize(.large).buttonBorderShape(.capsule)
         }
         #else
-        self.background(.ultraThinMaterial, in: shape)
+        self.buttonStyle(.borderedProminent).tint(destructive ? AppTheme.error : AppTheme.accent)
+            .controlSize(.large).buttonBorderShape(.capsule)
         #endif
     }
 
@@ -51,6 +59,46 @@ extension View {
         self.scrollContentBackground(.hidden)
             .background(AppTheme.background)
             .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+private struct GlassSurface<S: Shape>: ViewModifier {
+    let shape: S
+    let interactive: Bool
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
+    @ViewBuilder func body(content: Content) -> some View {
+        if reduceTransparency {
+            content.background(AppTheme.surface, in: shape)
+        } else {
+            #if compiler(>=6.2)
+            if #available(iOS 26.0, *) {
+                content.glassEffect(.regular.interactive(interactive), in: shape)
+            } else {
+                content.background(.ultraThinMaterial, in: shape)
+            }
+            #else
+            content.background(.ultraThinMaterial, in: shape)
+            #endif
+        }
+    }
+}
+
+/// Group only neighbouring map controls; distant surfaces must not merge across the map.
+struct GlassGroup<Content: View>: View {
+    var spacing: CGFloat = 6
+    @ViewBuilder var content: () -> Content
+
+    @ViewBuilder var body: some View {
+        #if compiler(>=6.2)
+        if #available(iOS 26.0, *) {
+            GlassEffectContainer(spacing: spacing) { content() }
+        } else {
+            content()
+        }
+        #else
+        content()
+        #endif
     }
 }
 
@@ -104,35 +152,6 @@ struct SecondaryActionStyle: ButtonStyle {
             .background((destructive ? AppTheme.error : AppTheme.accent).opacity(configuration.isPressed ? 0.20 : 0.08),
                         in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             .opacity(isEnabled ? 1 : 0.35)
-    }
-}
-
-/// The one primary action of the console. Cyan gradient for start, a quiet red wash for stop.
-struct ControlActionStyle: ButtonStyle {
-    enum Kind { case start, stop }
-    var kind: Kind
-    @Environment(\.isEnabled) private var isEnabled
-
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(.headline)
-            .foregroundStyle(kind == .stop ? AppTheme.error : Color(red: 0.01, green: 0.09, blue: 0.16))
-            .frame(maxWidth: .infinity, minHeight: 52)
-            .background(background, in: Capsule())
-            .overlay(Capsule().strokeBorder(kind == .stop ? AppTheme.error.opacity(0.28) : .clear))
-            .opacity(isEnabled ? (configuration.isPressed ? 0.82 : 1) : 0.38)
-            .scaleEffect(configuration.isPressed ? 0.985 : 1)
-            .animation(.easeOut(duration: 0.16), value: configuration.isPressed)
-    }
-
-    private var background: LinearGradient {
-        if kind == .stop {
-            return LinearGradient(colors: [AppTheme.error.opacity(0.20), AppTheme.error.opacity(0.12)],
-                                  startPoint: .top, endPoint: .bottom)
-        }
-        return LinearGradient(colors: [Color(red: 0.38, green: 0.90, blue: 1.0),
-                                       Color(red: 0.08, green: 0.62, blue: 1.0)],
-                              startPoint: .topLeading, endPoint: .bottomTrailing)
     }
 }
 

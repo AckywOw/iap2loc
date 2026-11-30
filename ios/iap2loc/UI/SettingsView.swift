@@ -189,7 +189,7 @@ struct SettingsView: View {
         } header: {
             Text("身份轮换")
         } footer: {
-            Text("iOS 会按配件记住上次的位置，换一个序列号能避免它沿用旧定位。更换后对之后新建的会话生效。iOS 只创建虚拟端点，不声明蓝牙地址。")
+            Text("iOS 会按配件记住上次的位置，换一个序列号能避免它沿用旧定位。定位启动期间更换身份会自动重建连接。iOS 只创建虚拟端点，不声明蓝牙地址。")
         }
         .listRowBackground(AppTheme.surface)
     }

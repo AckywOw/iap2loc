@@ -92,13 +92,12 @@ struct LogView: View {
 
     private var logActions: some View {
         NavigationStack {
-            ScrollView {
-                SectionCard(title: "导出与清理") {
+            Form {
+                Section {
                     ShareLink(item: Log.exportText()) {
                         Label("导出全部日志", systemImage: "square.and.arrow.up")
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
-                    .buttonStyle(SecondaryActionStyle())
                     Button(role: .destructive) {
                         lines.removeAll()
                         lastId = Log.snapshot().last?.id ?? 0
@@ -107,12 +106,13 @@ struct LogView: View {
                         Label("清空显示", systemImage: "trash")
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
-                    .buttonStyle(SecondaryActionStyle(destructive: true))
-                    HintText("清空仅移除当前显示。导出会保留缓冲区内的完整日志，包含筛选之外的记录。")
+                } header: {
+                    Text("导出与清理")
+                } footer: {
+                    Text("清空仅移除当前显示。导出会保留缓冲区内的完整日志，包含筛选之外的记录。")
                 }
-                .padding(.horizontal, AppTheme.inset)
             }
-            .background(AppTheme.background)
+            .settingsCanvas()
             .navigationTitle("日志操作")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

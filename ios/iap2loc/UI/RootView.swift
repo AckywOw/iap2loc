@@ -3,6 +3,7 @@ import SwiftUI
 struct RootView: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var selected = 0
 
     var body: some View {
@@ -32,7 +33,7 @@ struct RootView: View {
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
-        .animation(.easeOut(duration: 0.22), value: model.toast)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.22), value: model.toast)
         .onChange(of: scenePhase) { phase in
             // The endpoint does not survive every suspension; rebuild it when the app returns
             // instead of leaving a stale "定位中" on screen.
