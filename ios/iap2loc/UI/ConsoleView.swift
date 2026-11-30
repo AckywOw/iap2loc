@@ -16,6 +16,7 @@ struct ConsoleView: View {
     @State private var showHelp = false
     @State private var showOnboarding = false
     @State private var panelExpanded = false
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
 
     var body: some View {
         ZStack {
@@ -25,9 +26,11 @@ struct ConsoleView: View {
             VStack(spacing: 10) {
                 header
                 Spacer(minLength: 0)
-                HStack {
-                    Spacer()
-                    mapButtons
+                if verticalSizeClass != .compact {
+                    HStack {
+                        Spacer()
+                        mapButtons
+                    }
                 }
                 ControlPanel(
                     model: model,

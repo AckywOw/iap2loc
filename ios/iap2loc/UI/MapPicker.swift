@@ -151,11 +151,11 @@ private final class TargetAnnotationView: MKAnnotationView {
         halo.isUserInteractionEnabled = false
         addSubview(halo)
         let core = UIView(frame: CGRect(x: 17, y: 17, width: 30, height: 30))
-        core.backgroundColor = UIColor(AppTheme.blue)
+        core.backgroundColor = UIColor(AppTheme.accent)
         core.layer.cornerRadius = 15
         core.layer.borderColor = UIColor.white.cgColor
         core.layer.borderWidth = 2.5
-        core.layer.shadowColor = UIColor(AppTheme.blue).cgColor
+        core.layer.shadowColor = UIColor(AppTheme.accent).cgColor
         core.layer.shadowOpacity = 0.6
         core.layer.shadowRadius = 10
         core.isUserInteractionEnabled = false
