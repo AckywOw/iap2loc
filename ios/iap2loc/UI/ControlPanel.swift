@@ -13,29 +13,54 @@ struct ControlPanel: View {
 
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
 
     private var shape: RoundedRectangle {
         RoundedRectangle(cornerRadius: AppTheme.panelRadius, style: .continuous)
     }
 
     var body: some View {
-        VStack(spacing: 14) {
+        panelContent
+            .liquidGlass(in: shape)
+            .floatingShadow()
+    }
+
+    @ViewBuilder private var panelContent: some View {
+        if (typeSize.isAccessibilitySize && expanded) || verticalSizeClass == .compact {
+            ScrollView {
+                VStack(spacing: 14) {
+                    summary
+                    if expanded { details }
+                }
+                .padding(.horizontal, 16)
+                .padding(.top, 8)
+                .padding(.bottom, 16)
+            }
+            .frame(height: maxHeight)
+            .accessibilityIdentifier("console.panel.details")
+        } else {
+            VStack(spacing: 14) {
+                summary
+                if expanded {
+                    ScrollView {
+                        details.padding(.bottom, 4)
+                    }
+                    .accessibilityIdentifier("console.panel.details")
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, 8)
+            .padding(.bottom, 16)
+            .frame(height: expanded ? maxHeight : nil)
+        }
+    }
+
+    private var summary: some View {
+        Group {
             handle
             targetRow
             primaryAction
-            if expanded {
-                ScrollView {
-                    details.padding(.bottom, 4)
-                }
-                .accessibilityIdentifier("console.panel.details")
-            }
         }
-        .padding(.horizontal, 16)
-        .padding(.top, 8)
-        .padding(.bottom, 16)
-        .frame(height: expanded ? maxHeight : nil)
-        .liquidGlass(in: shape)
-        .floatingShadow()
     }
 
     // MARK: - Handle
@@ -90,12 +115,12 @@ struct ControlPanel: View {
                 Text(targetTitle)
                     .font(.headline)
                     .foregroundStyle(AppTheme.text)
-                    .lineLimit(1)
+                    .lineLimit(typeSize.isAccessibilitySize ? 2 : 1)
                 Text(targetDetail)
                     .font(.footnote)
                     .monospacedDigit()
                     .foregroundStyle(AppTheme.secondary)
-                    .lineLimit(1)
+                    .lineLimit(typeSize.isAccessibilitySize ? 2 : 1)
             }
 
             Spacer(minLength: 4)

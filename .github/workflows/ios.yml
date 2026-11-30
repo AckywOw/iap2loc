@@ -11,6 +11,7 @@ on:
       - 'Protocol/**'
       - 'android/tools/golden-vectors/**'
       - 'scripts/generate-ios-project.sh'
+      - 'scripts/ios/**'
       - '.github/workflows/ios.yml'
   pull_request:
     paths:
@@ -18,6 +19,7 @@ on:
       - 'Protocol/**'
       - 'android/tools/golden-vectors/**'
       - 'scripts/generate-ios-project.sh'
+      - 'scripts/ios/**'
       - '.github/workflows/ios.yml'
   workflow_dispatch:
 
@@ -38,6 +40,9 @@ jobs:
     name: Compile, test and package the IPA
     runs-on: macos-15
     timeout-minutes: 50
+    env:
+      # Explicitly compile the iOS 26 glass APIs; macos-15 still defaults to Xcode 16.4.
+      DEVELOPER_DIR: /Applications/Xcode_26.2.app/Contents/Developer
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -45,6 +50,7 @@ jobs:
       - name: Show the toolchain
         run: |
           set -euo pipefail
+          test -d "$DEVELOPER_DIR"
           xcodebuild -version
           xcrun simctl list runtimes
           swift --version
@@ -104,37 +110,17 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          xcrun simctl list devices available -j > "$RUNNER_TEMP/simulators.json"
-          python3 - "$RUNNER_TEMP/simulators.json" "$GITHUB_OUTPUT" <<'PY'
-          import json, re, subprocess, sys
-          with open(sys.argv[1]) as source:
-              data = json.load(source)["devices"]
-          sdk = tuple(map(int, subprocess.check_output(
-              ["xcrun", "--sdk", "iphonesimulator", "--show-sdk-version"], text=True).strip().split(".")))
-          def runtime_rank(key):
-              version = tuple(map(int, re.findall(r"\d+", key)))
-              return (version == sdk, version[0] == sdk[0], version)
-          runtimes = sorted((key for key in data if "iOS" in key),
-                            key=runtime_rank, reverse=True)
-          for runtime in runtimes:
-              phones = [device for device in data[runtime]
-                        if device.get("isAvailable", True) and device["name"].startswith("iPhone")]
-              if not phones:
-                  continue
-              large = next((device for device in phones if "Pro Max" in device["name"]), phones[0])
-              compact = next((device["udid"] for device in phones if "SE (3rd generation)" in device["name"]), None)
-              if compact is None:
-                  compact = subprocess.check_output([
-                      "xcrun", "simctl", "create", "iap2loc Compact",
-                      "com.apple.CoreSimulator.SimDeviceType.iPhone-SE-3rd-generation", runtime
-                  ], text=True).strip()
-              with open(sys.argv[2], "a") as output:
-                  output.write(f"udid={large['udid']}\ncompact={compact}\n")
-              print(f"Large: {large['name']} ({large['udid']}); compact: iPhone SE ({compact})")
-              break
-          else:
-              raise SystemExit("no iPhone simulator found")
-          PY
+          python3 scripts/ios/select-simulators.py "$GITHUB_OUTPUT"
+
+      - name: Compile the older SDK fallback
+        working-directory: ios
+        env:
+          DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
+        run: |
+          set -o pipefail
+          xcodebuild -project iap2loc.xcodeproj -scheme iap2loc -configuration Debug \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath build-legacy \
+            CODE_SIGNING_ALLOWED=NO build -quiet 2>&1 | tee "$RUNNER_TEMP/legacy-build.log"
 
       - name: Unit tests
         working-directory: ios
@@ -147,7 +133,18 @@ jobs:
             -only-testing:iap2locTests \
             CODE_SIGNING_ALLOWED=NO test 2>&1 | tee "$RUNNER_TEMP/test.log"
 
-      - name: UI tests on compact iPhone
+      - name: UI tests on iOS 26 Liquid Glass
+        working-directory: ios
+        run: |
+          set -o pipefail
+          xcodebuild -project iap2loc.xcodeproj -scheme iap2loc -configuration Debug \
+            -destination 'id=${{ steps.simulator.outputs.udid }}' -derivedDataPath build \
+            -resultBundlePath build/GlassResults.xcresult -only-testing:iap2locUITests \
+            -parallel-testing-enabled NO \
+            -test-timeouts-enabled YES -default-test-execution-time-allowance 300 \
+            CODE_SIGNING_ALLOWED=NO test 2>&1 | tee "$RUNNER_TEMP/glass-test.log"
+
+      - name: UI tests on compact legacy iPhone
         working-directory: ios
         run: |
           set -o pipefail
@@ -162,9 +159,10 @@ jobs:
         if: ${{ !cancelled() }}
         working-directory: ios
         run: |
-          for result in TestResults CompactResults; do
+          for result in TestResults GlassResults CompactResults; do
             if [ -d "build/$result.xcresult" ]; then
               xcrun xcresulttool export attachments --path "build/$result.xcresult" --output-path "build/ui-screenshots/$result"
+              xcrun xcresulttool get test-results summary --path "build/$result.xcresult" > "build/ui-screenshots/$result/summary.json"
             fi
           done
 
@@ -174,12 +172,14 @@ jobs:
         if: success()
         run: |
           set -euo pipefail
-          count="$(find ios/build/ui-screenshots -type f -name '*.png' | wc -l | tr -d ' ')"
-          echo "UI screenshots: $count"
-          if [ "$count" -lt 6 ]; then
-            echo "::error::expected at least 6 UI screenshots, found $count"
-            exit 1
-          fi
+          for result in GlassResults CompactResults; do
+            count="$(find "ios/build/ui-screenshots/$result" -type f -name '*.png' | wc -l | tr -d ' ')"
+            echo "$result screenshots: $count"
+            if [ "$count" -lt 12 ]; then
+              echo "::error::expected at least 12 screenshots for $result, found $count"
+              exit 1
+            fi
+          done
 
       - name: Upload UI screenshots
         if: ${{ !cancelled() }}
@@ -198,7 +198,7 @@ jobs:
         shell: bash
         run: |
           set +e
-          for name in test compact-test; do
+          for name in test glass-test compact-test; do
             log="$RUNNER_TEMP/$name.log"
             if [ ! -f "$log" ]; then echo "no $name log"; continue; fi
             echo "---- $name ($(wc -c < "$log") bytes) ----"
@@ -271,6 +271,9 @@ jobs:
         with:
           name: iap2loc-ios-logs
           path: |
+            ${{ runner.temp }}/build.log
+            ${{ runner.temp }}/legacy-build.log
+            ${{ runner.temp }}/*test.log
             ios/**/build/Logs/**/*.xcactivitylog
           if-no-files-found: ignore
           retention-days: 7

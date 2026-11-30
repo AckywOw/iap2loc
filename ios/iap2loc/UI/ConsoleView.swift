@@ -40,7 +40,7 @@ struct ConsoleView: View {
                         header
                         Spacer(minLength: 0)
                         HStack { Spacer(); mapButtons }
-                        panel(maxHeight: max(220, geometry.size.height * 0.62))
+                        panel(maxHeight: max(220, min(geometry.size.height * 0.62, geometry.size.height - 280)))
                     }
                     .padding(.horizontal, 12)
                     .padding(.vertical, 6)

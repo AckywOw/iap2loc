@@ -42,6 +42,32 @@ final class InterfaceTests: XCTestCase {
         XCTAssertTrue(element.isHittable)
     }
 
+    private func expandPanel() {
+        let handle = app.buttons["console.panel.toggle"]
+        if handle.label == "展开控制面板" { handle.tap() }
+    }
+
+    private func revealPanelAction(_ element: XCUIElement) {
+        expandPanel()
+        for _ in 0..<5 {
+            if element.isHittable { return }
+            app.scrollViews["console.panel.details"].swipeUp()
+        }
+        XCTAssertTrue(element.isHittable)
+    }
+
+    private func selectCoordinate() {
+        app.buttons["console.search"].tap()
+        let field = app.textFields["search.field"]
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        field.tap()
+        field.typeText("31.2304, 121.4737")
+        XCTAssertTrue(app.buttons["search.useCoordinate"].waitForExistence(timeout: 5))
+        app.buttons["search.useCoordinate"].tap()
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label == %@", "自定义坐标"))
+            .firstMatch.waitForExistence(timeout: 5))
+    }
+
     func testConsoleSelectionPathAndSearch() {
         launch()
         XCTAssertTrue(mapElement().exists)
@@ -50,7 +76,7 @@ final class InterfaceTests: XCTestCase {
         capture("01-console")
 
         // Expand the panel and verify the second half of the card.
-        app.buttons["console.panel.toggle"].tap()
+        expandPanel()
         XCTAssertTrue(app.segmentedControls.buttons["单点"].waitForExistence(timeout: 5))
         capture("02-console-expanded")
 
@@ -66,23 +92,24 @@ final class InterfaceTests: XCTestCase {
         useCoordinate.tap()
 
         // The panel should now show the picked target and keep the map interactive.
-        XCTAssertTrue(app.staticTexts["自定义坐标"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label == %@", "自定义坐标"))
+            .firstMatch.waitForExistence(timeout: 5))
         capture("04-target-selected")
 
         // A tap on the map applies a new point immediately (no separate "apply" button).
-        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.42)).tap()
+        app.buttons["console.panel.toggle"].tap()
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.36)).tap()
         XCTAssertTrue(app.buttons["console.start"].exists)
 
         // Path mode exposes its route entry points in the expanded panel.
+        expandPanel()
         let path = app.segmentedControls.buttons["路径"]
-        if !path.isHittable {
-            app.buttons["console.panel.toggle"].tap()
-        }
         XCTAssertTrue(path.waitForExistence(timeout: 5))
         path.tap()
         XCTAssertTrue(app.buttons["console.route"].waitForExistence(timeout: 5))
         capture("05-path-mode")
 
+        revealPanelAction(app.buttons["console.route"])
         app.buttons["console.route"].tap()
         XCTAssertTrue(app.buttons["route.import"].waitForExistence(timeout: 5))
         capture("06-route-sheet")
@@ -91,6 +118,7 @@ final class InterfaceTests: XCTestCase {
         // Clearing the target must disable the primary action and show the empty state.
         app.buttons["console.search.clear"].tap()
         XCTAssertTrue(app.staticTexts["未选择位置"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["console.start"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["console.start"].isEnabled)
     }
 
@@ -107,8 +135,31 @@ final class InterfaceTests: XCTestCase {
         capture("07-endpoint-unavailable")
         app.buttons["console.status"].tap()
         XCTAssertTrue(app.navigationBars["定位状态"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts["端点不可用"].exists)
+        reveal(app.staticTexts["端点不可用"])
         capture("08-connection-sheet")
+    }
+
+    func testParameterValidationAndCancel() {
+        launch()
+        selectCoordinate()
+        let config = app.buttons["console.config"]
+        revealPanelAction(config)
+        config.tap()
+        let latitude = app.textFields["纬度"]
+        XCTAssertTrue(latitude.waitForExistence(timeout: 5))
+        let original = latitude.value as? String ?? ""
+        latitude.tap()
+        latitude.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: original.count) + "91")
+        app.buttons["config.apply"].tap()
+        XCTAssertTrue(app.navigationBars["定位参数"].exists, "invalid coordinates must keep the form open")
+        capture("17-invalid-coordinate")
+        app.navigationBars.buttons["取消"].tap()
+        revealPanelAction(config)
+        config.tap()
+        XCTAssertTrue(latitude.waitForExistence(timeout: 5))
+        XCTAssertEqual(latitude.value as? String, original, "cancel must restore the unapplied draft")
+        capture("18-parameters")
+        app.navigationBars.buttons["取消"].tap()
     }
 
     func testLogsAndSettings() {
@@ -182,6 +233,8 @@ final class InterfaceTests: XCTestCase {
         app.launch()
         XCUIDevice.shared.orientation = .landscapeLeft
         XCTAssertTrue(app.buttons["console.start"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["console.device"].isHittable)
+        XCTAssertTrue(app.buttons["console.search"].isHittable)
         capture("16-console-landscape")
     }
 }
