@@ -48,6 +48,7 @@ final class AppConfig {
 
     static func load(_ url: URL) -> AppConfig {
         let config = AppConfig(file: url)
+        defer { config.normalizeManufacturer() }
         do {
             guard FileManager.default.fileExists(atPath: url.path) else { return config }
             let data = try Data(contentsOf: url)
@@ -74,6 +75,15 @@ final class AppConfig {
             Log.warn("配置文件无法读取，改用默认值：\(error.localizedDescription)")
         }
         return config
+    }
+
+    /// Migrate only the advertised manufacturer; keep serial, model and imported material intact.
+    private func normalizeManufacturer() {
+        gate.lock()
+        defer { gate.unlock() }
+        guard accessory.manufacturer != "iap2loc" else { return }
+        accessory.manufacturer = "iap2loc"
+        saveLocked()
     }
 
     /// Rotates the identity and fills in the adapter address on first run, then persists both.

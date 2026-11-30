@@ -14,7 +14,7 @@ struct AccessoryIdentity: Equatable {
 struct AccessoryProfile: Equatable {
     var name: String = "iAP2 Loc"
     var model: String = "Loc1,1"
-    var manufacturer: String = "carplay-loc"
+    var manufacturer: String = "iap2loc"
     var serial: String = "LOC000000001"
     var firmware: String = "0.1.0"
     var hardware: String = "1.0"
