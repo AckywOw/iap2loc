@@ -151,6 +151,7 @@ final class InterfaceTests: XCTestCase {
         latitude.tap()
         latitude.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: original.count) + "91")
         app.buttons["config.apply"].tap()
+        XCTAssertTrue(app.staticTexts["config.validation"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.navigationBars["定位参数"].exists, "invalid coordinates must keep the form open")
         capture("17-invalid-coordinate")
         app.navigationBars.buttons["取消"].tap()

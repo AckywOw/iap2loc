@@ -9,10 +9,18 @@ struct TargetConfigSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var original: TargetDraft?
     @State private var applied = false
+    @State private var invalidCoordinates = false
 
     var body: some View {
         NavigationStack {
             Form {
+                if invalidCoordinates {
+                    Section {
+                        Text("请输入有效坐标：纬度 −90～90，经度 −180～180。")
+                            .foregroundStyle(AppTheme.error)
+                            .accessibilityIdentifier("config.validation")
+                    }
+                }
                 Section {
                     field("纬度", text: $model.draft.latitude, keyboard: .numbersAndPunctuation)
                     field("经度", text: $model.draft.longitude, keyboard: .numbersAndPunctuation)
@@ -82,7 +90,10 @@ struct TargetConfigSheet: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("应用") {
-                        guard model.applyDraft() else { return }
+                        guard model.applyDraft() else {
+                            invalidCoordinates = true
+                            return
+                        }
                         model.targetSelected = true
                         applied = true
                         dismiss()
@@ -93,6 +104,8 @@ struct TargetConfigSheet: View {
         }
         .presentationDetents([.large])
         .onAppear { if original == nil { original = model.draft } }
+        .onChange(of: model.draft.latitude) { _ in invalidCoordinates = false }
+        .onChange(of: model.draft.longitude) { _ in invalidCoordinates = false }
         .onDisappear {
             if !applied, let original { model.draft = original }
         }

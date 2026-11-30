@@ -166,7 +166,7 @@ struct ConsoleView: View {
             }
             .padding(.horizontal, 13)
             .padding(.vertical, 7)
-            .frame(minHeight: 40)
+            .frame(minHeight: 44)
             .liquidGlass(in: Capsule(), interactive: true)
         }
         .buttonStyle(.plain)

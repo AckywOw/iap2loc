@@ -72,7 +72,7 @@ struct ControlPanel: View {
             Capsule()
                 .fill(Color.white.opacity(0.26))
                 .frame(width: 38, height: 5)
-                .frame(maxWidth: .infinity, minHeight: 32)
+                .frame(maxWidth: .infinity, minHeight: 44)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

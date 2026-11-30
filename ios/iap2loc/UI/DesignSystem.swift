@@ -164,7 +164,7 @@ struct QuietActionStyle: ButtonStyle {
             .font(.footnote.weight(.semibold))
             .foregroundStyle(AppTheme.text)
             .padding(.horizontal, 14)
-            .frame(maxWidth: .infinity, minHeight: 42)
+            .frame(maxWidth: .infinity, minHeight: 44)
             .background(Color.white.opacity(configuration.isPressed ? 0.14 : 0.07),
                         in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             .opacity(isEnabled ? 1 : 0.4)
