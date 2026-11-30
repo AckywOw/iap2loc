@@ -89,7 +89,7 @@ struct QuickLocationView: View {
     private func seed() {
         guard !seeded else { return }
         seeded = true
-        let point = model.targetPoint
+        let point = model.configuredPoint
         picked = MapDatum.map(point)
         latitudeText = String(format: "%.6f", point.latitude)
         longitudeText = String(format: "%.6f", point.longitude)

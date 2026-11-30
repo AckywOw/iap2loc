@@ -38,7 +38,7 @@ struct RootView: View {
                 .controlSize(.large)
 
                 Text(String(format: "%.5f, %.5f",
-                            model.target.resolvedLatitude, model.target.resolvedLongitude))
+                            model.configuredPoint.latitude, model.configuredPoint.longitude))
                     .font(.caption2.monospacedDigit())
                     .foregroundStyle(.tertiary)
             }

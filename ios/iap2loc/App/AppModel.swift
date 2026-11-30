@@ -170,6 +170,11 @@ final class AppModel: ObservableObject {
         startSession()
     }
 
+    /// The target the user configured, without jitter or path sampling: what the UI should show.
+    var configuredPoint: GeoPoint {
+        GeoPoint(target.latitude, target.longitude)
+    }
+
     /// The target as the accessory streams it.
     var targetPoint: GeoPoint {
         GeoPoint(target.resolvedLatitude, target.resolvedLongitude)
