@@ -33,7 +33,7 @@ brew install xcodegen
 open ios/iap2loc.xcodeproj
 ```
 
-要求 Xcode 15+（iOS 16.0 部署目标）。用 Xcode 26 / iOS 26 SDK 构建时会自动启用 `glassEffect`，旧 SDK 回退到系统材质，最低系统版本不变。真机运行需要在 Xcode 里选择自己的 Team 并修改 Bundle Identifier。
+要求 Xcode 15+（iOS 16.0 部署目标）。Actions 显式使用 Xcode 26.2 / iOS 26.2 SDK，编译原生 `glassEffect`、`GlassEffectContainer` 与 `.glassProminent`；同时使用 Xcode 16.4 编译旧 SDK 回退分支。旧系统使用系统材质，最低版本保持 iOS 16。真机运行需要选择自己的签名方式。
 
 ### 从 GitHub Actions 获取 IPA
 
@@ -42,7 +42,7 @@ open ios/iap2loc.xcodeproj
 1. 用 C# 源码重新生成黄金向量，保证 Swift 移植与 `Protocol/*.cs` 逐字节一致；
 2. `xcodegen generate` + 模拟器编译；
 3. 在 iPhone 模拟器上跑单元测试（协议向量、会话全流程、签名、配置）；
-4. 在 iPhone SE 尺寸上跑 UI 测试，导出控制台默认 / 展开 / 搜索 / 选点 / 路径、日志与设置页面截图，作为 `iap2loc-ios-ui-screenshots` Artifact；
+4. 分别在 iOS 26 大屏 iPhone 和旧系统 iPhone SE 上跑 UI 测试，导出控制台默认 / 展开 / 搜索 / 选点 / 路径、日志、设置、大字体、横屏与参数表单截图，作为 `iap2loc-ios-ui-screenshots` Artifact；
 5. `xcodebuild -sdk iphoneos` 构建 **未签名** IPA，并校验包内不含任何 MFi 材料。
 
 产物是 `iap2loc-ios-unsigned` Artifact 里的 `iap2loc-ios-unsigned.ipa` 与 `SHA256SUMS`。它的签名是空的，需要用 AltStore、Sideloadly 或 TrollStore 之类的方式自签安装；这也是「没有 macOS 和 Xcode 也能拿到可安装包」的路径。
@@ -63,7 +63,7 @@ xcodebuild -project iap2loc.xcodeproj -scheme iap2loc \
 1. **导入 MFi 身份**：设置 → MFi 身份 → 导入 `identity.pk8` 与 `certificate.p7b`；也可以把文件放进「文件」App → 我的 iPhone → iap2loc → identity。App 会显示密钥位数、证书主题与有效期，并检查私钥是否与其中一张证书匹配（相当于桌面版的 `inspect-identity`）。
 2. **启动定位**：在地图上选好目标，点底部「启动定位」。虚拟配件的注册、发布与连接由 `AccessoryCoordinator` 自动完成，不需要手动操作；日志里依次出现 `marker exchanged`、`link ready`、`rx 0x1D00`、`rx 0x1D02`、`rx 0xAA05`、`rx 0xFFFA`，左上角状态变成「定位中」。
 3. **设置坐标**：地图点选、输入经纬度、搜索地点或使用收藏；路径模式在地图上连点成线，长按删除单个点，或导入 GPX。
-4. **让 iPhone 采用它**：按 [README 的切换定位源步骤](README.md#在设备上切换定位源) 操作。控制台顶部会显示 `CLLocationSourceInformation.isProducedByAccessory`，只有它变成「系统当前定位来自本配件」才算真正生效。
+4. **让 iPhone 采用它**：按 [README 的切换定位源步骤](README.md#在设备上切换定位源) 操作。点左上角状态打开「定位状态」，查看 `CLLocationSourceInformation.isProducedByAccessory`；只有它变成「系统当前定位来自本配件」才算真正生效。
 
 ### 新手引导
 
@@ -73,13 +73,15 @@ xcodebuild -project iap2loc.xcodeproj -scheme iap2loc \
 
 控制台是地图优先的：全屏 MapKit、左上角定位状态胶囊、顶部搜索栏、右下角地图按钮、底部可展开的控制面板。虚拟配件没有独立的注册页面，也不会出现在主界面上：
 
-- `AccessoryCoordinator`（`App/AccessoryCoordinator.swift`）负责初始化、连接、状态监听、失败重试（最多 3 次，指数退避）、身份导入后的重建以及停止时的资源释放。
+- `AccessoryCoordinator`（`App/AccessoryCoordinator.swift`）负责连接意图、状态监听、失败重试（最多 3 次，间隔 1.5 / 3 / 4.5 秒）、身份变更后的重建以及停止时的资源释放。`AccessorySessionDriver` 在串行工作队列调用原有 `SessionManager`，退出仍使用现有协议的降级帧、void 帧、RST 与端点销毁，不阻塞主线程。
 - 控制台只调用 `startLocation()` / `stopLocation()`；定位状态（`LocationRunState`）与配件连接状态（`AccessoryLinkState`）分开维护，后者只在状态胶囊打开的「定位状态」页与日志里出现。
-- 底部导航使用系统 `TabView`，不覆写 `UITabBarAppearance`。iOS 26 上由系统渲染 Liquid Glass；更早的系统自动退回系统材质。浮层用 `liquidGlass(in:)` 包装，SDK 含有 iOS 26 API 时调用 `glassEffect`，否则使用 `.ultraThinMaterial`。
+- 「配件已连接」与「定位中」分开判断：认证通过、等待订阅时继续显示启动中；收到订阅并实际推流后才显示定位中。准备期间可以取消。清除目标会停止定位；重试耗尽或身份被拒绝会释放连接与保活资源，回到前台不会绕过重试上限。
+- 底部导航使用系统 `TabView`，不覆写 `UITabBarAppearance`。iOS 26 上由系统渲染 Liquid Glass；浮层使用 `glassEffect`，邻近控件使用 `GlassEffectContainer`，主操作使用 `.glassProminent`。旧系统回退到系统材质与原生按钮；「降低透明度」改用不透明背景，「减弱动态效果」关闭相应动画。
+- 无目标时启动操作不可用；点选、收藏、坐标输入或 GPX 导入后启用。参数表单校验失败保留在当前页，取消恢复尚未应用的草稿。横屏采用左右布局，展开面板与大字体内容支持滚动。
 
 ### 后台限制
 
-「后台保活」打开且获得定位权限时，App 用 `UIBackgroundModes: location` 维持上报；没有这个权限或用户从后台划掉 App，虚拟配件端点会随进程挂起而失效，这是 iOS 的平台限制，App 不使用静音音频等非合规手段。回到前台时会自动重建连接（`resumeIfNeeded`）。
+「后台保活」打开且获得定位权限时，App 使用已有的 `UIBackgroundModes: location`；这不保证无限后台执行。关闭此设置会停止保活定位，地图的「使用当前位置」仅请求一次前台定位。正常停止时异步执行协议退出；强制结束或系统终止进程时，iOS 不保证发送退出通知或给 App 留出协议清理时间。回到前台仅在定位意图仍有效、且没有耗尽重试预算时恢复连接。本次未增加后台模式。
 
 ### 坐标系
 
@@ -108,7 +110,7 @@ Apple 地图在中国大陆是 GCJ-02，而配件必须下发 WGS-84（系统显
 - **设置**：首页提供身份与认证、设备与运行、帮助与支持入口。配件资料、身份轮换、MFi 材料、端点配置与运行偏好分别在详情页呈现；证书详情可展开，删除材料需确认。所有设置沿用原有存储和绑定。
 - **适配**：系统字体与 Dynamic Type，44 pt 最小点击区域，主要按钮 48 pt；窄屏与大字体的数值行自动换为纵向布局。保留系统 Tab Bar 和导航返回手势，地图回中尊重“减弱动态效果”。
 
-Actions 会在大屏 iPhone 和 iPhone SE 模拟器运行 `iap2locUITests` 的真实页面交互检查，覆盖三页导航、路径模式、地点面板、日志滚动、设置开关、大字体和横屏。截图随 `iap2loc-ios-ui-screenshots` Artifact 保存；测试不注入假配件、假定位或身份材料。
+Actions 会在大屏 iPhone 和 iPhone SE 模拟器运行 `iap2locUITests` 的真实页面交互检查，覆盖三页导航、路径模式、地点面板、日志滚动、设置开关、参数取消与校验、大字体和横屏。截图随 `iap2loc-ios-ui-screenshots` Artifact 保存，附带设备与测试摘要；测试不注入假配件、假定位或身份材料。模拟器记录真实的「端点不可用」，不生成伪造的运行中截图；真实推流与系统采纳须在 iPhone 验证。
 
 | 层 | 位置 | 说明 |
 | --- | --- | --- |
@@ -164,6 +166,8 @@ Actions 会在大屏 iPhone 和 iPhone SE 模拟器运行 `iap2locUITests` 的�
 - `AccessoryFlowTests`：用内存管道让「配件」与「假手机」跑完整流程——探测、协商、识别、MFi 挑战、订阅、推流；
 - `MfiSignerTests`：PKCS#8 解析、DER ↔ r‖s、low-S 归一化、签名验证；
 - `LocationTargetTests` / `AppConfigTests`：抖动只掷一次、路径随时间推进、配置文件往返。
+- `AccessoryCoordinatorTests`：重复启动、等待订阅、停止中的阻塞保护、重连上限、过期回调、前台恢复和终止失败时的资源释放；仅在单元测试注入驱动和调度器，生产界面使用真实状态。
+- `CoordinateInputTests`：中英文逗号、空白分隔、零坐标、边界值、无效及非有限数字。
 
 每次 CI 都会重新运行模拟器编译、协议与应用单元测试、界面交互测试，以及未签名 IPA 打包与内容校验；以对应提交的 Actions 结果为准。
 
