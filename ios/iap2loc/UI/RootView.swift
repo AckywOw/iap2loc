@@ -9,8 +9,16 @@ struct RootView: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.scenePhase) private var scenePhase
 
-    @State private var showPicker = false
-    @State private var showAdvanced = false
+    /// One sheet binding instead of two: SwiftUI only honours a single `.sheet` per view in some
+    /// versions, and two of them silently swallow the first.
+    private enum Destination: Int, Identifiable {
+        case picker
+        case advanced
+
+        var id: Int { rawValue }
+    }
+
+    @State private var destination: Destination?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -20,14 +28,14 @@ struct RootView: View {
                 .contentShape(Rectangle())
                 .onTapGesture { model.retryConnection() }
                 .onLongPressGesture(minimumDuration: 1.2) {
-                    showAdvanced = true
+                    destination = .advanced
                 }
 
             Spacer()
 
             VStack(spacing: 10) {
                 Button {
-                    showPicker = true
+                    destination = .picker
                 } label: {
                     Label("修改定位", systemImage: "mappin.and.ellipse")
                         .font(.headline)
@@ -46,11 +54,11 @@ struct RootView: View {
             .padding(.bottom, 30)
         }
         .background(Color(uiColor: .systemBackground).ignoresSafeArea())
-        .sheet(isPresented: $showPicker) {
-            QuickLocationView()
-        }
-        .sheet(isPresented: $showAdvanced) {
-            AdvancedView()
+        .sheet(item: $destination) { item in
+            switch item {
+            case .picker: QuickLocationView()
+            case .advanced: AdvancedView()
+            }
         }
         .onAppear { model.startIfNeeded() }
         .onChange(of: scenePhase) { phase in
