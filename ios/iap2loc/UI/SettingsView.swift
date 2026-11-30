@@ -356,7 +356,7 @@ struct SettingsView: View {
 }
 
 /// Bottom brand signature: the formal icon beside the name, running version and disclaimer.
-private struct BrandHeader: View {
+private struct BrandFooter: View {
     var body: some View {
         HStack(alignment: .center, spacing: 14) {
             Image("BrandMark")
