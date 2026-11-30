@@ -236,15 +236,17 @@ final class InterfaceTests: XCTestCase {
         let runtime = app.buttons["settings.runtime"]
         reveal(runtime)
         runtime.tap()
-        let verbose = app.switches["settings.verbose"]
-        XCTAssertTrue(verbose.waitForExistence(timeout: 5))
+        let verboseRow = app.switches["settings.verbose"]
+        XCTAssertTrue(verboseRow.waitForExistence(timeout: 5))
+        // Form exposes a labelled wrapper plus its native UISwitch. Operate on the
+        // native child when present, so hit testing and value assertions use one control.
+        let nativeSwitch = verboseRow.switches.firstMatch
+        let verbose = nativeSwitch.exists ? nativeSwitch : verboseRow
         let before = verbose.value as? String
         XCTAssertTrue(verbose.isHittable)
         print("Runtime switch before tap: value=\(String(describing: before)), frame=\(verbose.frame), tree=\(verbose.debugDescription)")
-        // SwiftUI may expose the whole labelled row as the switch. Hit the trailing
-        // control in points instead of the row centre or a width-dependent fraction.
-        verbose.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 0.5))
-            .withOffset(CGVector(dx: -26, dy: 0)).tap()
+        verbose.tap()
+        print("Runtime switch after tap: native=\(String(describing: verbose.value)), row=\(String(describing: verboseRow.value)), tree=\(verboseRow.debugDescription)")
         capture("26-runtime-toggled")
         let changed = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
             (verbose.value as? String) != before
@@ -255,8 +257,7 @@ final class InterfaceTests: XCTestCase {
         app.buttons["settings.runtime"].tap()
         XCTAssertTrue(verbose.waitForExistence(timeout: 5))
         XCTAssertEqual(verbose.value as? String, enabled, "运行偏好应在返回后保留")
-        verbose.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 0.5))
-            .withOffset(CGVector(dx: -26, dy: 0)).tap()
+        verbose.tap()
         let restored = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
             (verbose.value as? String) == before
         }, object: nil)
