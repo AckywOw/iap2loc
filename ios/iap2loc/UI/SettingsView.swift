@@ -47,7 +47,7 @@ struct SettingsView: View {
                     .accessibilityIdentifier("settings.endpoint")
 
                     NavigationLink {
-                        SettingsDetailForm(model: model) { runtimeSection }.navigationTitle("运行偏好")
+                        RuntimeSettings(settings: model.settings).navigationTitle("运行偏好")
                     } label: {
                         SettingsLinkLabel(title: "运行偏好", detail: "后台保活、日志与默认周期", symbol: "slider.horizontal.3")
                     }
@@ -337,24 +337,7 @@ struct SettingsView: View {
         .listRowBackground(AppTheme.surface)
     }
 
-    // MARK: - Runtime
 
-    private var runtimeSection: some View {
-        Section {
-            Toggle("后台保活（定位后台模式）", isOn: setting(\.keepAlive))
-            Toggle("详细协议日志", isOn: setting(\.verboseLog))
-                .toggleStyle(.switch)
-                .accessibilityIdentifier("settings.verbose")
-            Toggle("实时活动", isOn: setting(\.liveActivities))
-            Stepper("默认周期 \(model.settings.defaultRate) ms",
-                    value: setting(\.defaultRate), in: 10...5000, step: 10)
-        } header: {
-            Text("运行")
-        } footer: {
-            Text("后台保活需要「定位」权限：没有它，App 进入后台几分钟后会被挂起，端点随之失效。地图遵循系统 MapKit 坐标约定，内部与手动输入均使用 WGS-84。实时活动需要 iOS 16.2 或以上，并在系统设置中允许。")
-        }
-        .listRowBackground(AppTheme.surface)
-    }
 }
 
 /// Bottom brand signature: the formal icon beside the name, running version and disclaimer.
@@ -435,5 +418,31 @@ private struct SettingsLinkLabel: View {
         .padding(.vertical, 6)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
+    }
+}
+
+/// Own the bindings in the destination so SwiftUI observes the store at each control.
+private struct RuntimeSettings: View {
+    @ObservedObject var settings: AppSettings
+
+    var body: some View {
+        Form { runtimeSection }.settingsCanvas()
+    }
+
+    private var runtimeSection: some View {
+        Section {
+            Toggle("后台保活（定位后台模式）", isOn: $settings.keepAlive)
+            Toggle("详细协议日志", isOn: $settings.verboseLog)
+                .toggleStyle(.switch)
+                .accessibilityIdentifier("settings.verbose")
+            Toggle("实时活动", isOn: $settings.liveActivities)
+            Stepper("默认周期 \(settings.defaultRate) ms",
+                    value: $settings.defaultRate, in: 10...5000, step: 10)
+        } header: {
+            Text("运行")
+        } footer: {
+            Text("后台保活需要「定位」权限：没有它，App 进入后台几分钟后会被挂起，端点随之失效。地图遵循系统 MapKit 坐标约定，内部与手动输入均使用 WGS-84。实时活动需要 iOS 16.2 或以上，并在系统设置中允许。")
+        }
+        .listRowBackground(AppTheme.surface)
     }
 }

@@ -239,12 +239,23 @@ final class InterfaceTests: XCTestCase {
         let verbose = app.switches["settings.verbose"]
         XCTAssertTrue(verbose.waitForExistence(timeout: 5))
         let before = verbose.value as? String
+        XCTAssertTrue(verbose.isHittable)
         verbose.tap()
+        capture("26-runtime-toggled")
         let changed = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
             (verbose.value as? String) != before
         }, object: nil)
         XCTAssertEqual(XCTWaiter.wait(for: [changed], timeout: 5), .completed)
+        let enabled = verbose.value as? String
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        app.buttons["settings.runtime"].tap()
+        XCTAssertTrue(verbose.waitForExistence(timeout: 5))
+        XCTAssertEqual(verbose.value as? String, enabled, "运行偏好应在返回后保留")
         verbose.tap()
+        let restored = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            (verbose.value as? String) == before
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [restored], timeout: 5), .completed)
         capture("13-runtime")
     }
 
