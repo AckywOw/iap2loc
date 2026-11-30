@@ -2,13 +2,15 @@ import SwiftUI
 
 struct RootView: View {
     @EnvironmentObject private var model: AppModel
+    @Environment(\.scenePhase) private var scenePhase
     @State private var selected = 0
 
-    init() { AppTheme.configureAppearance() }
-
     var body: some View {
+        // Native TabView on purpose: on iOS 26 SwiftUI renders the system Liquid Glass tab bar and
+        // on iOS 16 it falls back to the system material. No opaque UITabBarAppearance override,
+        // which would flatten the glass into a solid strip.
         TabView(selection: $selected) {
-            ConsoleView()
+            ConsoleView(tab: $selected)
                 .tabItem { Label("控制台", systemImage: selected == 0 ? "location.fill" : "location") }
                 .tag(0)
 
@@ -20,14 +22,21 @@ struct RootView: View {
                 .tabItem { Label("设置", systemImage: selected == 2 ? "gearshape.fill" : "gearshape") }
                 .tag(2)
         }
-        .tint(AppTheme.cyan)
+        .tint(AppTheme.accent)
         .preferredColorScheme(.dark)
         .overlay(alignment: .bottom) {
             if let toast = model.toast {
                 ToastBanner(text: toast)
-                    .padding(.bottom, 64)
+                    .padding(.bottom, 76)
                     .allowsHitTesting(false)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
             }
+        }
+        .animation(.easeOut(duration: 0.22), value: model.toast)
+        .onChange(of: scenePhase) { phase in
+            // The endpoint does not survive every suspension; rebuild it when the app returns
+            // instead of leaving a stale "定位中" on screen.
+            if phase == .active { model.resumeIfNeeded() }
         }
         .sheet(isPresented: Binding(
             get: { model.showOnboarding && !model.settings.onboardingDone },

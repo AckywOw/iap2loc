@@ -12,74 +12,73 @@ struct SettingsView: View {
     @State private var advanced = false
     @State private var importMessage: String?
     @State private var confirmDelete = false
-    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 0) {
-                    HStack(spacing: 16) {
-                        Image("BrandMark")
-                            .resizable().scaledToFit().frame(width: 64, height: 64)
-                            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                            .accessibilityHidden(true)
-                        VStack(alignment: .leading, spacing: 6) {
-                            Text("iap2loc").font(.title2.bold()).foregroundStyle(AppTheme.text)
-                            Text(typeSize.isAccessibilitySize ? "配件与定位偏好" : "让每一次定位，都在掌控之中。")
-                                .font(.caption).foregroundStyle(AppTheme.secondary)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
+            // A native grouped list instead of stacked custom cards: section headers, row insets and
+            // separators all follow the system, and the page no longer opens with a brand banner.
+            List {
+                Section("配件") {
+                    NavigationLink {
+                        SettingsDetailForm(model: model) { identitySection }.navigationTitle("配件身份")
+                    } label: {
+                        SettingsLinkLabel(title: "配件身份", detail: "\(model.profile.name) · 序列号与轮换策略", symbol: "cpu")
                     }
-                    .padding(.top, 16)
-                    .padding(.bottom, 24)
+                    .accessibilityIdentifier("settings.identity")
 
-                    SectionCard(title: "身份与认证") {
-                        NavigationLink {
-                            SettingsDetailForm(model: model) { identitySection }.navigationTitle("配件身份")
-                        } label: {
-                            SettingsLinkLabel(title: "配件身份", detail: "\(model.profile.name) · 序列号与轮换策略", symbol: "cpu")
-                        }
-                        .accessibilityIdentifier("settings.identity")
-                        NavigationLink {
-                            SettingsDetailForm(model: model) { mfiSection; identityRemovalSection }.navigationTitle("MFi 身份")
-                        } label: {
-                            SettingsLinkLabel(title: "MFi 身份", detail: "私钥、证书与匹配检查", symbol: "checkmark.shield",
-                                              status: mfiStatus, statusColor: mfiColor)
-                        }
-                        .accessibilityIdentifier("settings.mfi")
+                    NavigationLink {
+                        SettingsDetailForm(model: model) { mfiSection; identityRemovalSection }.navigationTitle("MFi 身份")
+                    } label: {
+                        SettingsLinkLabel(title: "MFi 身份", detail: "私钥、证书与匹配检查", symbol: "checkmark.shield",
+                                          status: mfiStatus, statusColor: mfiColor)
                     }
-                    SectionCard(title: "设备与运行") {
-                        NavigationLink {
-                            SettingsDetailForm(model: model) { endpointSection }.navigationTitle("虚拟配件端点")
-                        } label: {
-                            SettingsLinkLabel(title: "虚拟配件端点", detail: "接口校验、探测与诊断", symbol: "cable.connector",
-                                              status: model.endpointAvailable ? "可用" : "不可用",
-                                              statusColor: model.endpointAvailable ? AppTheme.success : AppTheme.warning)
-                        }
-                        .accessibilityIdentifier("settings.endpoint")
-                        NavigationLink {
-                            SettingsDetailForm(model: model) { runtimeSection }.navigationTitle("运行偏好")
-                        } label: {
-                            SettingsLinkLabel(title: "运行偏好", detail: "后台保活、日志与默认周期", symbol: "slider.horizontal.3")
-                        }
-                        .accessibilityIdentifier("settings.runtime")
+                    .accessibilityIdentifier("settings.mfi")
+                }
+
+                Section("运行") {
+                    NavigationLink {
+                        SettingsDetailForm(model: model) { endpointSection }.navigationTitle("虚拟配件端点")
+                    } label: {
+                        SettingsLinkLabel(title: "虚拟配件端点", detail: "接口校验、探测与诊断", symbol: "cable.connector",
+                                          status: model.endpointAvailable ? "可用" : "不可用",
+                                          statusColor: model.endpointAvailable ? AppTheme.success : AppTheme.warning)
                     }
-                    supportSection
+                    .accessibilityIdentifier("settings.endpoint")
+
+                    NavigationLink {
+                        SettingsDetailForm(model: model) { runtimeSection }.navigationTitle("运行偏好")
+                    } label: {
+                        SettingsLinkLabel(title: "运行偏好", detail: "后台保活、日志与默认周期", symbol: "slider.horizontal.3")
+                    }
+                    .accessibilityIdentifier("settings.runtime")
+                }
+
+                Section("支持") {
+                    Button { showOnboarding = true } label: {
+                        SettingsLinkLabel(title: "新手引导", detail: "从导入身份到验证定位", symbol: "sparkles")
+                    }
+                    Button { showHelp = true } label: {
+                        SettingsLinkLabel(title: "使用说明", detail: "连接流程与常见问题", symbol: "book")
+                    }
+                    ShareLink(item: Log.exportText()) {
+                        SettingsLinkLabel(title: "导出日志", detail: "分享完整事件记录", symbol: "square.and.arrow.up")
+                    }
+                }
+
+                Section {
                     NavigationLink {
                         SettingsDetailForm(model: model) { aboutSection }.navigationTitle("关于 iap2loc")
                     } label: {
                         SettingsLinkLabel(title: "关于 iap2loc", detail: AppModel.version, symbol: "info.circle")
                     }
-                    .padding(.vertical, 20)
                 }
-                .buttonStyle(.plain)
-                .padding(.horizontal, AppTheme.inset)
-                .frame(maxWidth: 760)
-                .frame(maxWidth: .infinity)
             }
+            .listStyle(.insetGrouped)
+            .scrollContentBackground(.hidden)
             .background(AppTheme.background)
+            .buttonStyle(.plain)
             .navigationTitle("设置")
-            .navigationBarTitleDisplayMode(.inline)
+            .navigationBarTitleDisplayMode(.large)
             .fileImporter(isPresented: $showImporter,
                           allowedContentTypes: [.data, .item],
                           allowsMultipleSelection: true) { result in
@@ -349,24 +348,6 @@ struct SettingsView: View {
 
     // MARK: - Support
 
-    private var supportSection: some View {
-        SectionCard(title: "帮助与支持") {
-            Button {
-                showOnboarding = true
-            } label: {
-                SettingsLinkLabel(title: "新手引导", detail: "从导入身份到验证定位", symbol: "sparkles")
-            }
-            Button {
-                showHelp = true
-            } label: {
-                SettingsLinkLabel(title: "使用说明", detail: "连接流程与常见问题", symbol: "book")
-            }
-            ShareLink(item: Log.exportText()) {
-                SettingsLinkLabel(title: "导出日志", detail: "分享完整事件记录", symbol: "square.and.arrow.up")
-            }
-        }
-    }
-
     private var aboutSection: some View {
         Section {
             ValueRow(label: "版本", value: AppModel.version, mono: true)
@@ -423,10 +404,6 @@ private struct SettingsLinkLabel: View {
                 if let status { StatusPill(text: status, color: statusColor) }
             }
             Spacer(minLength: 0)
-            Image(systemName: "chevron.right")
-                .font(.system(size: 11, weight: .semibold)).foregroundStyle(AppTheme.secondary)
-                .padding(.top, 10)
-                .accessibilityHidden(true)
         }
         .frame(maxWidth: .infinity, minHeight: 54, alignment: .leading)
         .padding(.vertical, 6)

@@ -42,7 +42,8 @@ open ios/iap2loc.xcodeproj
 1. 用 C# 源码重新生成黄金向量，保证 Swift 移植与 `Protocol/*.cs` 逐字节一致；
 2. `xcodegen generate` + 模拟器编译；
 3. 在 iPhone 模拟器上跑单元测试（协议向量、会话全流程、签名、配置）；
-4. `xcodebuild -sdk iphoneos` 构建 **未签名** IPA，并校验包内不含任何 MFi 材料。
+4. 在 iPhone SE 尺寸上跑 UI 测试，导出控制台默认 / 展开 / 搜索 / 选点 / 路径、日志与设置页面截图，作为 `iap2loc-ios-ui-screenshots` Artifact；
+5. `xcodebuild -sdk iphoneos` 构建 **未签名** IPA，并校验包内不含任何 MFi 材料。
 
 产物是 `iap2loc-ios-unsigned` Artifact 里的 `iap2loc-ios-unsigned.ipa` 与 `SHA256SUMS`。它的签名是空的，需要用 AltStore、Sideloadly 或 TrollStore 之类的方式自签安装；这也是「没有 macOS 和 Xcode 也能拿到可安装包」的路径。
 
@@ -60,13 +61,25 @@ xcodebuild -project iap2loc.xcodeproj -scheme iap2loc \
 ## 使用
 
 1. **导入 MFi 身份**：设置 → MFi 身份 → 导入 `identity.pk8` 与 `certificate.p7b`；也可以把文件放进「文件」App → 我的 iPhone → iap2loc → identity。App 会显示密钥位数、证书主题与有效期，并检查私钥是否与其中一张证书匹配（相当于桌面版的 `inspect-identity`）。
-2. **启动虚拟配件**：控制台 → 「启动虚拟配件」。日志里依次出现 `marker exchanged`、`link ready`、`rx 0x1D00`、`rx 0x1D02`、`rx 0xAA05`、`rx 0xFFFA`，状态变为「推流中」。
+2. **启动定位**：在地图上选好目标，点底部「启动定位」。虚拟配件的注册、发布与连接由 `AccessoryCoordinator` 自动完成，不需要手动操作；日志里依次出现 `marker exchanged`、`link ready`、`rx 0x1D00`、`rx 0x1D02`、`rx 0xAA05`、`rx 0xFFFA`，左上角状态变成「定位中」。
 3. **设置坐标**：地图点选、输入经纬度、搜索地点或使用收藏；路径模式在地图上连点成线，长按删除单个点，或导入 GPX。
 4. **让 iPhone 采用它**：按 [README 的切换定位源步骤](README.md#在设备上切换定位源) 操作。控制台顶部会显示 `CLLocationSourceInformation.isProducedByAccessory`，只有它变成「系统当前定位来自本配件」才算真正生效。
 
 ### 新手引导
 
-首次启动进入六页引导：欢迎与须知 → 工作原理 → 导入 MFi 身份 → 注册虚拟配件 → iPhone 端切换定位源 → 结果验证。可随时从控制台右上角菜单重新打开。
+首次启动进入六页引导：欢迎与须知 → 工作原理 → 导入 MFi 身份 → 配件自动连接 → iPhone 端切换定位源 → 结果验证。可随时从「设置 → 支持」重新打开。
+
+## 界面与配件生命周期
+
+控制台是地图优先的：全屏 MapKit、左上角定位状态胶囊、顶部搜索栏、右下角地图按钮、底部可展开的控制面板。虚拟配件没有独立的注册页面，也不会出现在主界面上：
+
+- `AccessoryCoordinator`（`App/AccessoryCoordinator.swift`）负责初始化、连接、状态监听、失败重试（最多 3 次，指数退避）、身份导入后的重建以及停止时的资源释放。
+- 控制台只调用 `startLocation()` / `stopLocation()`；定位状态（`LocationRunState`）与配件连接状态（`AccessoryLinkState`）分开维护，后者只在状态胶囊打开的「定位状态」页与日志里出现。
+- 底部导航使用系统 `TabView`，不覆写 `UITabBarAppearance`。iOS 26 上由系统渲染 Liquid Glass；更早的系统自动退回系统材质。浮层用 `liquidGlass(in:)` 包装，SDK 含有 iOS 26 API 时调用 `glassEffect`，否则使用 `.ultraThinMaterial`。
+
+### 后台限制
+
+「后台保活」打开且获得定位权限时，App 用 `UIBackgroundModes: location` 维持上报；没有这个权限或用户从后台划掉 App，虚拟配件端点会随进程挂起而失效，这是 iOS 的平台限制，App 不使用静音音频等非合规手段。回到前台时会自动重建连接（`resumeIfNeeded`）。
 
 ### 坐标系
 

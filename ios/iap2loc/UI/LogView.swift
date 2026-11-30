@@ -40,6 +40,11 @@ struct LogView: View {
                     }
                     .accessibilityIdentifier("logs.entries")
                     .scrollDismissesKeyboard(.interactively)
+                    .simultaneousGesture(
+                        DragGesture(minimumDistance: 12).onChanged { _ in
+                            if follow { follow = false }
+                        }
+                    )
                     // The buffer stays at 800 entries. The last ID changes after count stops growing.
                     .onChange(of: visibleLines.last?.id) { _ in
                         if follow { proxy.scrollTo("log.end", anchor: .bottom) }
@@ -60,7 +65,7 @@ struct LogView: View {
             }
             .background(AppTheme.background)
             .navigationTitle("日志")
-            .navigationBarTitleDisplayMode(.inline)
+            .navigationBarTitleDisplayMode(.large)
             .searchable(text: $query, prompt: "搜索内容、路径或等级")
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
@@ -127,24 +132,27 @@ struct LogView: View {
     private var retentionText: some View { Text("最多显示 800 条") }
 
     private var controls: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            HStack(alignment: .firstTextBaseline) {
-                VStack(alignment: .leading, spacing: 5) {
-                    Text("事件流").font(.title2.bold()).foregroundStyle(AppTheme.text)
-                    Text("\(visibleLines.count) / \(lines.count) 条记录")
-                        .font(.caption.monospacedDigit()).foregroundStyle(AppTheme.secondary)
+        VStack(spacing: 10) {
+            HStack(spacing: 10) {
+                if typeSize.isAccessibilitySize {
+                    levelPicker.pickerStyle(.menu)
+                } else {
+                    levelPicker.pickerStyle(.segmented)
                 }
+            }
+            HStack {
+                Text("\(visibleLines.count) / \(lines.count) 条")
+                    .font(.caption2.monospacedDigit())
                 Spacer()
-                StatusPill(text: follow ? "实时" : "暂停", color: follow ? AppTheme.success : AppTheme.warning,
-                           symbol: follow ? "waveform" : "pause.fill")
+                Label(follow ? "实时跟随" : "已暂停",
+                      systemImage: follow ? "waveform" : "pause.fill")
+                    .font(.caption2)
+                    .foregroundStyle(follow ? AppTheme.success : AppTheme.warning)
             }
-            if typeSize.isAccessibilitySize {
-                levelPicker.pickerStyle(.menu)
-            } else {
-                levelPicker.pickerStyle(.segmented)
-            }
+            .foregroundStyle(AppTheme.secondary)
         }
-        .padding(AppTheme.inset)
+        .padding(.horizontal, AppTheme.inset)
+        .padding(.vertical, 10)
         .overlay(alignment: .bottom) { Rectangle().fill(AppTheme.separator).frame(height: 1) }
     }
 
