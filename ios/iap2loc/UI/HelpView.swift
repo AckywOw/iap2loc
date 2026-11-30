@@ -38,6 +38,7 @@ struct HelpView: View {
                 }
                 .padding(20)
             }
+            .background(AppTheme.background)
             .navigationTitle("使用说明")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

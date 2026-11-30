@@ -5,41 +5,70 @@ struct LogView: View {
     @State private var lastId = 0
     @State private var follow = true
     @State private var timer: Timer?
+    @State private var query = ""
+    @State private var filter = "全部"
+
+    private var visibleLines: [LogLine] {
+        lines.filter { line in
+            let matchesLevel = filter == "全部" ||
+                (filter == "异常" && ["warn", "error"].contains(line.level)) ||
+                (filter == "协议" && ["trace", "step"].contains(line.level))
+            return matchesLevel && (query.isEmpty || line.text.localizedCaseInsensitiveContains(query) ||
+                                    line.level.localizedCaseInsensitiveContains(query))
+        }
+    }
 
     var body: some View {
         NavigationStack {
-            ScrollViewReader { proxy in
-                List(lines) { line in
-                    HStack(alignment: .top, spacing: 6) {
-                        Text(line.timeText)
-                            .foregroundStyle(.secondary)
-                        Text(line.level)
-                            .foregroundStyle(color(for: line.level))
-                            .frame(width: 36, alignment: .leading)
-                        Text(line.text)
-                            .textSelection(.enabled)
+            VStack(spacing: 0) {
+                controls
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        LazyVStack(alignment: .leading, spacing: 0) {
+                            if visibleLines.isEmpty { emptyState }
+                            ForEach(visibleLines) { line in
+                                LogEntryView(line: line).id(line.id)
+                            }
+                            Color.clear.frame(height: 1).id("log.end")
+                        }
+                        .padding(.horizontal, AppTheme.inset)
+                        .padding(.vertical, 12)
                     }
-                    .font(.system(size: 11, design: .monospaced))
-                    .listRowInsets(EdgeInsets(top: 2, leading: 10, bottom: 2, trailing: 10))
-                    .id(line.id)
+                    .accessibilityIdentifier("logs.entries")
+                    .scrollDismissesKeyboard(.interactively)
+                    // The buffer stays at 800 entries. The last ID changes after count stops growing.
+                    .onChange(of: visibleLines.last?.id) { _ in
+                        if follow { proxy.scrollTo("log.end", anchor: .bottom) }
+                    }
+                    .onChange(of: follow) { enabled in
+                        if enabled { proxy.scrollTo("log.end", anchor: .bottom) }
+                    }
                 }
-                .listStyle(.plain)
-                .onChange(of: lines.count) { _ in
-                    guard follow, let last = lines.last else { return }
-                    proxy.scrollTo(last.id, anchor: .bottom)
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 6) { footerStatus; Spacer(); retentionText }
+                    VStack(alignment: .leading, spacing: 6) { footerStatus; retentionText }
                 }
+                .font(.caption2)
+                .foregroundStyle(AppTheme.secondary)
+                .padding(.horizontal, AppTheme.inset)
+                .padding(.vertical, 10)
+                .overlay(alignment: .top) { Rectangle().fill(AppTheme.separator).frame(height: 1) }
             }
+            .background(AppTheme.background)
             .navigationTitle("日志")
             .navigationBarTitleDisplayMode(.inline)
+            .searchable(text: $query, prompt: "搜索内容、路径或等级")
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    Button(follow ? "暂停滚动" : "跟随") { follow.toggle() }
-                        .font(.caption)
+                    Button { follow.toggle() } label: {
+                        Label(follow ? "暂停滚动" : "恢复跟随", systemImage: follow ? "pause" : "play")
+                    }
+                    .accessibilityIdentifier("logs.follow")
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
                         ShareLink(item: Log.exportText()) {
-                            Label("导出全部", systemImage: "square.and.arrow.up")
+                            Label("导出全部日志", systemImage: "square.and.arrow.up")
                         }
                         Button("清空显示", role: .destructive) {
                             lines.removeAll()
@@ -48,6 +77,7 @@ struct LogView: View {
                     } label: {
                         Image(systemName: "ellipsis.circle")
                     }
+                    .accessibilityLabel("日志操作")
                 }
             }
             .onAppear(perform: start)
@@ -58,12 +88,51 @@ struct LogView: View {
         }
     }
 
+    private var footerStatus: some View {
+        Label(follow ? "自动跟随最新记录" : "已暂停滚动 · 日志仍在记录", systemImage: follow ? "arrow.down.to.line" : "pause")
+    }
+
+    private var retentionText: some View { Text("最多显示 800 条") }
+
+    private var controls: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            HStack(alignment: .firstTextBaseline) {
+                VStack(alignment: .leading, spacing: 5) {
+                    Text("事件流").font(.title2.bold()).foregroundStyle(AppTheme.text)
+                    Text("\(visibleLines.count) / \(lines.count) 条记录")
+                        .font(.caption.monospacedDigit()).foregroundStyle(AppTheme.secondary)
+                }
+                Spacer()
+                StatusPill(text: follow ? "实时" : "暂停", color: follow ? AppTheme.success : AppTheme.warning,
+                           symbol: follow ? "waveform" : "pause.fill")
+            }
+            Picker("日志筛选", selection: $filter) {
+                Text("全部").tag("全部")
+                Text("异常").tag("异常")
+                Text("协议").tag("协议")
+            }
+            .pickerStyle(.segmented)
+        }
+        .padding(AppTheme.inset)
+        .overlay(alignment: .bottom) { Rectangle().fill(AppTheme.separator).frame(height: 1) }
+    }
+
+    private var emptyState: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Image(systemName: "terminal").font(.largeTitle).foregroundStyle(AppTheme.cyan)
+            Text(query.isEmpty && filter == "全部" ? "等待新的事件" : "没有匹配的记录")
+                .font(.headline).foregroundStyle(AppTheme.text)
+            Text("配件连接与定位上报的真实事件将显示在这里。导出操作会保留完整缓冲日志。")
+                .font(.subheadline).foregroundStyle(AppTheme.secondary)
+        }
+        .padding(.vertical, 48)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
     private func start() {
         reload()
         timer?.invalidate()
-        timer = Timer.scheduledTimer(withTimeInterval: 0.6, repeats: true) { _ in
-            reload()
-        }
+        timer = Timer.scheduledTimer(withTimeInterval: 0.6, repeats: true) { _ in reload() }
     }
 
     private func reload() {
@@ -73,15 +142,53 @@ struct LogView: View {
         lines.append(contentsOf: fresh)
         if lines.count > 800 { lines.removeFirst(lines.count - 800) }
     }
+}
 
-    private func color(for level: String) -> Color {
-        switch level {
-        case "error": return .red
-        case "warn": return .orange
-        case "ok": return .green
-        case "step": return .blue
-        case "trace": return .secondary
-        default: return .primary
+private struct LogEntryView: View {
+    let line: LogLine
+
+    private var color: Color {
+        switch line.level {
+        case "error": return AppTheme.error
+        case "warn": return AppTheme.warning
+        case "ok": return AppTheme.success
+        case "step": return AppTheme.cyan
+        default: return AppTheme.secondary
         }
+    }
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 12) {
+            RoundedRectangle(cornerRadius: 2).fill(color.opacity(0.7)).frame(width: 2)
+            VStack(alignment: .leading, spacing: 8) {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 10) { metadata }
+                    VStack(alignment: .leading, spacing: 6) { metadata }
+                }
+                Text(line.text)
+                    .font(.system(.caption, design: .monospaced))
+                    .foregroundStyle(AppTheme.text.opacity(line.level == "trace" ? 0.72 : 0.95))
+                    .lineSpacing(4)
+                    .textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .padding(.vertical, 14)
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .overlay(alignment: .bottom) { Rectangle().fill(AppTheme.separator.opacity(0.65)).frame(height: 1) }
+        .accessibilityElement(children: .combine)
+    }
+
+    @ViewBuilder private var metadata: some View {
+        Text(line.timeText)
+            .font(.system(.caption2, design: .monospaced))
+            .foregroundStyle(AppTheme.secondary)
+        Text(line.level.uppercased())
+            .font(.system(.caption2, design: .monospaced).weight(.bold))
+            .foregroundStyle(color)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 2)
+            .background(color.opacity(0.10), in: RoundedRectangle(cornerRadius: 4))
     }
 }

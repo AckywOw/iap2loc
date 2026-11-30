@@ -11,47 +11,58 @@ struct ConsoleView: View {
     @State private var favoriteName = ""
     @State private var showHelp = false
     @State private var showOnboarding = false
+    @State private var showLocations = false
+    @State private var showAdvanced = false
 
     var body: some View {
         NavigationStack {
-            ZStack(alignment: .bottom) {
+            GeometryReader { geometry in
                 ScrollView {
-                    VStack(spacing: 12) {
-                        map
-                        statusRow
-                        sessionsSection
-                        modeSection
-                        if model.draft.mode == .point {
-                            pointSection
-                        } else {
-                            pathSection
+                    VStack(spacing: 0) {
+                        map.frame(height: max(280, min(geometry.size.height * 0.48, 460)))
+                        VStack(alignment: .leading, spacing: 0) {
+                            statusRow
+                                .padding(.vertical, 16)
+                            sessionsSection
+                            modeSection
+                            if model.draft.mode == .point {
+                                pointSection
+                            } else {
+                                pathSection
+                            }
+                            DisclosureGroup(isExpanded: $showAdvanced) {
+                                nmeaSection
+                                timingSection
+                            } label: {
+                                Label("定位参数与上报", systemImage: "slider.horizontal.3")
+                                    .font(.subheadline.weight(.semibold))
+                                    .foregroundStyle(AppTheme.text)
+                                    .padding(.vertical, 18)
+                            }
+                            .accessibilityIdentifier("console.advanced")
+                            HintText("手动输入的参数需应用后生效；地图、搜索与收藏选点即时生效。")
+                                .padding(.bottom, 24)
                         }
-                        searchSection
-                        favoritesSection
-                        nmeaSection
-                        timingSection
-                        applySection
+                        .padding(.horizontal, AppTheme.inset)
+                        .frame(maxWidth: 760)
+                        .frame(maxWidth: .infinity)
                     }
-                    .padding(.horizontal, 14)
-                    .padding(.top, 8)
-                    .padding(.bottom, 28)
                 }
-
-                if let toast = model.toast {
-                    ToastBanner(text: toast)
-                }
+                .scrollDismissesKeyboard(.interactively)
+                .accessibilityIdentifier("console.scroll")
             }
-            .background(Color(uiColor: .systemGroupedBackground))
+            .background(AppTheme.background)
+            .safeAreaInset(edge: .bottom, spacing: 0) { actionDock }
             .navigationTitle("iap2loc")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
-                        recenterToken += 1
+                        showLocations = true
                     } label: {
-                        Image(systemName: "location")
+                        Image(systemName: "magnifyingglass")
                     }
-                    .accessibilityLabel("回到目标")
+                    .accessibilityLabel("搜索地点与收藏")
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
@@ -62,6 +73,27 @@ struct ConsoleView: View {
                     } label: {
                         Image(systemName: "ellipsis.circle")
                     }
+                    .accessibilityLabel("控制台操作")
+                }
+            }
+            .sheet(isPresented: $showLocations) {
+                NavigationStack {
+                    ScrollView {
+                        VStack(spacing: 0) {
+                            searchSection
+                            favoritesSection
+                        }
+                        .padding(.horizontal, AppTheme.inset)
+                    }
+                    .scrollDismissesKeyboard(.interactively)
+                    .background(AppTheme.background)
+                    .navigationTitle("地点与收藏")
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement: .topBarTrailing) {
+                            Button("完成") { showLocations = false }
+                        }
+                    }
                 }
             }
             .sheet(isPresented: $showHelp) { HelpView() }
@@ -71,7 +103,7 @@ struct ConsoleView: View {
                     showOnboarding = false
                 })
             }
-                        .fileImporter(isPresented: $showGPX,
+            .fileImporter(isPresented: $showGPX,
                           allowedContentTypes: [.xml, UTType(filenameExtension: "gpx") ?? .xml],
                           allowsMultipleSelection: false) { result in
                 switch result {
@@ -127,76 +159,184 @@ struct ConsoleView: View {
                 }
             }
         )
-        .frame(height: 250)
-        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         .overlay(alignment: .topLeading) {
-            Text(model.draft.mode == .path ? "点击添加路径点，长按删除" : "点击地图选点")
-                .font(.caption2)
-                .padding(.horizontal, 8)
-                .padding(.vertical, 5)
-                .background(.ultraThinMaterial, in: Capsule())
-                .padding(8)
+            Button { showLocations = true } label: {
+                Label("搜索地点 / 收藏", systemImage: "magnifyingglass")
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(AppTheme.text)
+                    .padding(.horizontal, 16)
+                    .frame(minHeight: 44)
+                    .background(.ultraThinMaterial, in: Capsule())
+            }
+            .padding(16)
+        }
+        .overlay(alignment: .bottom) {
+            LinearGradient(colors: [.clear, AppTheme.background.opacity(0.8), AppTheme.background],
+                           startPoint: .top, endPoint: .bottom)
+                .frame(height: 120)
+                .allowsHitTesting(false)
+        }
+        .overlay(alignment: .bottomLeading) {
+            VStack(alignment: .leading, spacing: 6) {
+                Label(model.draft.mode == .path ? "路径目标" : "目标位置", systemImage: "scope")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(AppTheme.cyan)
+                Text(model.draft.mode == .path ? "轻点添加路径点 · 长按删除" : "轻点地图，设置目标位置")
+                    .font(.caption)
+                    .foregroundStyle(AppTheme.text)
+            }
+            .padding(.leading, AppTheme.inset)
+            .padding(.trailing, 70)
+            .padding(.bottom, 12)
+            .allowsHitTesting(false)
+        }
+        .overlay(alignment: .bottomTrailing) {
+            Button { recenterToken += 1 } label: {
+                Image(systemName: "location.fill")
+                    .font(.body.weight(.semibold))
+                    .foregroundStyle(AppTheme.cyan)
+                    .frame(width: 44, height: 44)
+                    .background(.ultraThinMaterial, in: Circle())
+            }
+            .accessibilityLabel("回到目标")
+            .padding(16)
         }
     }
 
     private var statusRow: some View {
-        HStack(spacing: 10) {
-            StatusDot(ok: model.reporter.producedByAccessory == true)
-            Text(model.verificationText)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-
-            Spacer()
-
-            if let distance = model.distanceToDevice {
-                Text(distance.distanceText)
-                    .font(.caption.monospacedDigit())
-                    .foregroundStyle(.secondary)
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .top, spacing: 8) {
+                StatusDot(ok: model.reporter.producedByAccessory == true).padding(.top, 4)
+                Text(model.verificationText)
+                    .font(.caption)
+                    .foregroundStyle(AppTheme.secondary)
+                Spacer(minLength: 0)
+                Text("WGS-84")
+                    .font(.caption2.monospaced().weight(.semibold))
+                    .foregroundStyle(AppTheme.cyan)
             }
-
-            Text("WGS-84")
-                .font(.caption2.weight(.semibold))
-                .padding(.horizontal, 6)
-                .padding(.vertical, 3)
-                .background(Color.secondary.opacity(0.14), in: Capsule())
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .top, spacing: 24) {
+                    coordinateSummary
+                    altitudeSummary
+                }
+                VStack(alignment: .leading, spacing: 16) {
+                    coordinateSummary
+                    altitudeSummary
+                }
+            }
+            if let distance = model.distanceToDevice {
+                Text("系统定位距目标 \(distance.distanceText)")
+                    .font(.caption.monospacedDigit()).foregroundStyle(AppTheme.secondary)
+            }
         }
-        .padding(.horizontal, 4)
+    }
+
+    private var coordinateSummary: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("已应用坐标").font(.caption).foregroundStyle(AppTheme.secondary)
+            Text(String(format: "%.6f", model.target.resolvedLatitude))
+            Text(String(format: "%.6f", model.target.resolvedLongitude))
+        }
+        .font(.system(.subheadline, design: .monospaced).weight(.medium))
+        .foregroundStyle(AppTheme.text)
+        .fixedSize(horizontal: true, vertical: false)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
+    }
+
+    private var altitudeSummary: some View {
+        MetricView(title: "海拔", value: String(format: "%.1f", model.target.resolvedAltitude ?? 0), unit: "m")
+    }
+
+    private var actionDock: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 10) { sessionAction; applyAction }
+            VStack(spacing: 8) { sessionAction; applyAction }
+        }
+        .padding(.horizontal, AppTheme.inset)
+        .padding(.vertical, 10)
+        .frame(maxWidth: 760)
+        .frame(maxWidth: .infinity)
+        .background(AppTheme.background.opacity(0.98))
+        .overlay(alignment: .top) { Rectangle().fill(AppTheme.separator).frame(height: 1) }
+    }
+
+    @ViewBuilder private var sessionAction: some View {
+        if model.sessions.isEmpty {
+            Button { model.startSession() } label: {
+                Label("启动虚拟配件", systemImage: "power")
+                    .fixedSize(horizontal: true, vertical: false)
+            }
+            .buttonStyle(PrimaryActionStyle())
+            .disabled(!model.endpointAvailable)
+            .accessibilityIdentifier("console.start")
+        } else {
+            Button(role: .destructive) { model.stopAll() } label: {
+                Label("停止虚拟配件", systemImage: "stop.fill")
+                    .frame(maxWidth: .infinity)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .buttonStyle(SecondaryActionStyle(destructive: true))
+            .accessibilityIdentifier("console.stop")
+        }
+    }
+
+    private var applyAction: some View {
+        Button { model.applyDraft() } label: {
+            Label("应用修改", systemImage: "checkmark")
+                .fixedSize(horizontal: true, vertical: false)
+        }
+        .buttonStyle(SecondaryActionStyle())
+        .accessibilityIdentifier("console.apply")
     }
 
     // MARK: - Sessions
 
     private var sessionsSection: some View {
-        SectionCard(title: "虚拟配件") {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack {
+                Label("虚拟配件", systemImage: "cable.connector.horizontal")
+                    .font(.subheadline.weight(.semibold))
+                Spacer()
+                if model.sessions.isEmpty {
+                    StatusPill(text: "未启动", color: AppTheme.secondary)
+                }
+            }
             if model.sessions.isEmpty {
-                HintText("还没有虚拟配件端点。点下面的按钮注册一个，iPhone 会把它当作外接 GPS 配件。")
+                HintText("准备好目标位置后，启动配件连接到这台 iPhone。")
             }
 
             ForEach(model.sessions) { session in
                 VStack(alignment: .leading, spacing: 6) {
                     HStack {
-                        Text(session.label).font(.subheadline.weight(.medium))
-                        StageBadge(stage: session.stage)
-                        Spacer()
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text(session.label).font(.headline)
+                            StageBadge(stage: session.stage)
+                        }
+                        Spacer(minLength: 8)
                         Button {
                             model.stopSession(session.id)
                         } label: {
-                            Image(systemName: "xmark.circle")
-                                .foregroundStyle(.secondary)
+                            Image(systemName: "stop.circle")
+                                .foregroundStyle(AppTheme.error)
+                                .frame(width: 44, height: 44)
                         }
                         .buttonStyle(.plain)
+                        .accessibilityLabel("停止 \(session.label)")
                     }
 
-                    HStack(spacing: 12) {
+                    VStack(alignment: .leading, spacing: 5) {
                         Text("链路 \(session.link)")
                         Text("已发送 \(session.sent)")
                         if session.hasIdentity {
                             Text(session.authenticated ? "已认证" : "待认证")
                         } else {
-                            Text("无身份").foregroundStyle(.orange)
+                            Text("未配置 MFi 身份").foregroundStyle(AppTheme.warning)
                         }
                     }
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
+                    .font(.caption.monospaced())
+                    .foregroundStyle(AppTheme.secondary)
 
                     if let error = session.error {
                         Text(error).font(.caption2).foregroundStyle(.red)
@@ -209,42 +349,38 @@ struct ConsoleView: View {
                     }
                 }
                 .padding(.vertical, 4)
-                Divider()
             }
-
-            HStack(spacing: 10) {
-                Button {
-                    model.startSession()
-                } label: {
-                    Label("启动虚拟配件", systemImage: "plus.circle.fill")
-                        .frame(maxWidth: .infinity)
+            if !model.sessions.isEmpty {
+                Button { model.startSession() } label: {
+                    Label("重新启动配件", systemImage: "arrow.clockwise")
                 }
-                .buttonStyle(.borderedProminent)
+                .font(.caption.weight(.medium))
+                .frame(minHeight: 44)
                 .disabled(!model.endpointAvailable)
-
-                Button("停止全部") { model.stopAll() }
-                    .buttonStyle(.bordered)
-                    .disabled(model.sessions.isEmpty)
             }
 
             if !model.endpointAvailable {
                 HintText("当前系统无法使用虚拟配件端点：\(VirtualAccessory.loadError ?? "CoreAccessories 不可用")")
             }
         }
+        .padding(16)
+        .appSurface()
+        .padding(.bottom, 24)
     }
 
     // MARK: - Mode
 
     private var modeSection: some View {
-        SectionCard(title: "模式") {
+        VStack(alignment: .leading, spacing: 10) {
             Picker("模式", selection: Binding(
                 get: { model.draft.mode },
                 set: { model.setMode($0) }
             )) {
-                Text("单点").tag(TargetMode.point)
-                Text("路径").tag(TargetMode.path)
+                Label("单点定位", systemImage: "mappin.and.ellipse").tag(TargetMode.point)
+                Label("路径回放", systemImage: "point.topleft.down.curvedto.point.bottomright.up").tag(TargetMode.path)
             }
             .pickerStyle(.segmented)
+            .accessibilityIdentifier("console.mode")
 
             HintText(model.draft.mode == .path
                      ? "沿折线移动；带 GPX 时间戳的路径按录制节奏回放。"
@@ -266,13 +402,12 @@ struct ConsoleView: View {
                     favoriteName = ""
                     showFavoriteAlert = true
                 }
-                .buttonStyle(.bordered)
+                .buttonStyle(SecondaryActionStyle())
 
                 Spacer()
 
-                Text(String(format: "%.6f, %.6f", model.target.resolvedLatitude, model.target.resolvedLongitude))
-                    .font(.caption2.monospacedDigit())
-                    .foregroundStyle(.secondary)
+                Text("WGS-84 手动输入")
+                    .font(.caption2.monospaced()).foregroundStyle(AppTheme.secondary)
             }
         }
     }
@@ -300,53 +435,58 @@ struct ConsoleView: View {
             }
             Toggle("循环", isOn: $model.draft.pathLoop)
 
-            HStack(spacing: 8) {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) { routeActions }
+                VStack(alignment: .leading, spacing: 8) { routeActions }
+            }
+
+            if model.route.count > 1 {
+                Divider()
+                Text("路径点").font(.caption).foregroundStyle(AppTheme.secondary)
+                ScrollView {
+                    LazyVStack(spacing: 4) {
+                        ForEach(Array(model.route.indices.prefix(80)), id: \.self) { index in
+                            let vertex = model.route[index]
+                            HStack(alignment: .top) {
+                                Text(String(format: "%02d", index + 1))
+                                    .font(.caption2.monospacedDigit())
+                                    .foregroundStyle(AppTheme.cyan)
+                                Text(String(format: "%.5f, %.5f", vertex.point.latitude, vertex.point.longitude))
+                                    .font(.caption.monospacedDigit())
+                                    .fixedSize(horizontal: false, vertical: true)
+                                Spacer(minLength: 0)
+                                if vertex.timeSeconds != nil {
+                                    Image(systemName: "clock").font(.caption2).foregroundStyle(.secondary)
+                                }
+                                Button { model.removeRoutePoint(at: index) } label: {
+                                    Image(systemName: "minus.circle").frame(width: 44, height: 44)
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityLabel("删除第 \(index + 1) 个路径点")
+                            }
+                        }
+                    }
+                }
+                .frame(maxHeight: 220)
+            }
+        }
+    }
+
+    @ViewBuilder private var routeActions: some View {
                 Button {
                     showGPX = true
                 } label: {
                     Label("导入 GPX", systemImage: "doc.badge.plus")
                 }
-                .buttonStyle(.bordered)
+                .buttonStyle(SecondaryActionStyle())
 
                 Button("撤销") { model.undoRoutePoint() }
-                    .buttonStyle(.bordered)
+                    .buttonStyle(SecondaryActionStyle())
                     .disabled(model.route.isEmpty)
 
                 Button("清空", role: .destructive) { model.clearRoute() }
-                    .buttonStyle(.bordered)
+                    .buttonStyle(SecondaryActionStyle(destructive: true))
                     .disabled(model.route.isEmpty)
-            }
-
-            if model.route.count > 1 {
-                Divider()
-                ScrollView {
-                    VStack(spacing: 4) {
-                        ForEach(Array(model.route.indices.prefix(80)), id: \.self) { index in
-                            let vertex = model.route[index]
-                            HStack {
-                                Text(String(format: "%02d", index + 1))
-                                    .font(.caption2.monospacedDigit())
-                                    .foregroundStyle(.secondary)
-                                    .frame(width: 24, alignment: .leading)
-                                Text(String(format: "%.5f, %.5f", vertex.point.latitude, vertex.point.longitude))
-                                    .font(.caption2.monospacedDigit())
-                                Spacer()
-                                if vertex.timeSeconds != nil {
-                                    Image(systemName: "clock").font(.caption2).foregroundStyle(.secondary)
-                                }
-                                Button {
-                                    model.removeRoutePoint(at: index)
-                                } label: {
-                                    Image(systemName: "minus.circle").font(.caption)
-                                }
-                                .buttonStyle(.plain)
-                            }
-                        }
-                    }
-                }
-                .frame(maxHeight: 160)
-            }
-        }
     }
 
     // MARK: - Search
@@ -355,7 +495,8 @@ struct ConsoleView: View {
         SectionCard(title: "地点搜索") {
             HStack {
                 TextField("搜索地点或地址", text: $model.placeQuery)
-                    .textFieldStyle(.roundedBorder)
+                    .padding(12)
+                    .background(AppTheme.elevated, in: RoundedRectangle(cornerRadius: 12))
                     .submitLabel(.search)
                     .onSubmit { model.searchPlaces() }
                 Button {
@@ -367,8 +508,9 @@ struct ConsoleView: View {
                         Image(systemName: "magnifyingglass")
                     }
                 }
-                .buttonStyle(.bordered)
+                .buttonStyle(SecondaryActionStyle())
                 .disabled(model.searching)
+                .accessibilityLabel("搜索")
             }
 
             if let error = model.searchError {
@@ -378,6 +520,8 @@ struct ConsoleView: View {
             ForEach(model.places) { place in
                 Button {
                     model.usePlace(place)
+                    showLocations = false
+                    recenterToken += 1
                 } label: {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(place.name).font(.subheadline)
@@ -404,6 +548,8 @@ struct ConsoleView: View {
                 HStack {
                     Button {
                         model.useFavorite(favorite)
+                        showLocations = false
+                        recenterToken += 1
                     } label: {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(favorite.name).font(.subheadline)
@@ -418,10 +564,11 @@ struct ConsoleView: View {
                     Button {
                         model.removeFavorite(favorite.id)
                     } label: {
-                        Image(systemName: "trash").font(.caption)
+                        Image(systemName: "trash").font(.caption).frame(width: 44, height: 44)
                     }
                     .buttonStyle(.plain)
                     .foregroundStyle(.secondary)
+                    .accessibilityLabel("删除收藏 \(favorite.name)")
                 }
                 .padding(.vertical, 2)
             }
@@ -477,21 +624,6 @@ struct ConsoleView: View {
                 set: { model.draft.rate = max(10, Int($0) ?? 250) }
             ), keyboard: .numberPad)
             HintText("设备在 0xFFFA 里指定的订阅周期优先于这里的值；这里只做下限保护。")
-        }
-    }
-
-    private var applySection: some View {
-        VStack(spacing: 8) {
-            Button {
-                model.applyDraft()
-            } label: {
-                Label("应用修改", systemImage: "checkmark.circle.fill")
-                    .frame(maxWidth: .infinity)
-            }
-            .buttonStyle(.borderedProminent)
-            .controlSize(.large)
-
-            HintText("坐标、参数与路径修改后点这里生效；地图选点、收藏和搜索结果会立即生效。")
         }
     }
 

@@ -21,6 +21,10 @@ struct MapPicker: UIViewRepresentable {
         map.isPitchEnabled = false
         map.showsCompass = false
         map.pointOfInterestFilter = .excludingAll
+        map.overrideUserInterfaceStyle = .dark
+        map.preferredConfiguration = MKStandardMapConfiguration(elevationStyle: .flat, emphasisStyle: .muted)
+        map.tintColor = UIColor(AppTheme.cyan)
+        map.accessibilityIdentifier = "console.map"
 
         let tap = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.handleTap(_:)))
         tap.numberOfTapsRequired = 1
@@ -42,7 +46,7 @@ struct MapPicker: UIViewRepresentable {
         if context.coordinator.lastRecenterToken != recenterToken {
             context.coordinator.lastRecenterToken = recenterToken
             mapView.setRegion(MKCoordinateRegion(center: target, latitudinalMeters: 4000, longitudinalMeters: 4000),
-                              animated: true)
+                              animated: !UIAccessibility.isReduceMotionEnabled)
         }
 
         context.coordinator.rebuild(on: mapView, target: target, route: route, mode: mode)
@@ -77,7 +81,8 @@ struct MapPicker: UIViewRepresentable {
             let targetMoved = drawnTarget == nil ||
                 abs((drawnTarget?.latitude ?? 0) - target.latitude) > 1e-9 ||
                 abs((drawnTarget?.longitude ?? 0) - target.longitude) > 1e-9
-            let routeChanged = route.count != drawnRoute.count || mode != drawnMode
+            let routeChanged = route.count != drawnRoute.count || mode != drawnMode ||
+                zip(route, drawnRoute).contains { abs($0.latitude - $1.latitude) > 1e-9 || abs($0.longitude - $1.longitude) > 1e-9 }
 
             guard targetMoved || routeChanged else { return }
 
@@ -103,8 +108,8 @@ struct MapPicker: UIViewRepresentable {
         func mapView(_ mapView: MKMapView, rendererFor overlay: MKOverlay) -> MKOverlayRenderer {
             if let polyline = overlay as? MKPolyline {
                 let renderer = MKPolylineRenderer(polyline: polyline)
-                renderer.strokeColor = UIColor.systemBlue
-                renderer.lineWidth = 4
+                renderer.strokeColor = UIColor(AppTheme.cyan)
+                renderer.lineWidth = 5
                 renderer.lineJoin = .round
                 return renderer
             }
@@ -114,15 +119,47 @@ struct MapPicker: UIViewRepresentable {
         func mapView(_ mapView: MKMapView, viewFor annotation: MKAnnotation) -> MKAnnotationView? {
             guard !(annotation is MKUserLocation) else { return nil }
             let identifier = "target"
-            let view = mapView.dequeueReusableAnnotationView(withIdentifier: identifier) as? MKMarkerAnnotationView
-                ?? MKMarkerAnnotationView(annotation: annotation, reuseIdentifier: identifier)
+            let view = mapView.dequeueReusableAnnotationView(withIdentifier: identifier) as? TargetAnnotationView
+                ?? TargetAnnotationView(annotation: annotation, reuseIdentifier: identifier)
             view.annotation = annotation
-            view.markerTintColor = .systemRed
             view.canShowCallout = false
-            view.animatesWhenAdded = false
+            view.accessibilityLabel = annotation.title ?? "目标位置"
             return view
         }
     }
+}
+
+/// The centre of the reticle is the exact map coordinate; no continuous animation.
+private final class TargetAnnotationView: MKAnnotationView {
+    override init(annotation: MKAnnotation?, reuseIdentifier: String?) {
+        super.init(annotation: annotation, reuseIdentifier: reuseIdentifier)
+        frame = CGRect(x: 0, y: 0, width: 64, height: 64)
+        isAccessibilityElement = true
+        let halo = UIView(frame: bounds)
+        halo.backgroundColor = UIColor(AppTheme.cyan).withAlphaComponent(0.10)
+        halo.layer.cornerRadius = 32
+        halo.layer.borderWidth = 1
+        halo.layer.borderColor = UIColor(AppTheme.cyan).withAlphaComponent(0.45).cgColor
+        halo.isUserInteractionEnabled = false
+        addSubview(halo)
+        let core = UIView(frame: CGRect(x: 17, y: 17, width: 30, height: 30))
+        core.backgroundColor = UIColor(AppTheme.blue)
+        core.layer.cornerRadius = 15
+        core.layer.borderColor = UIColor.white.cgColor
+        core.layer.borderWidth = 2.5
+        core.layer.shadowColor = UIColor(AppTheme.blue).cgColor
+        core.layer.shadowOpacity = 0.6
+        core.layer.shadowRadius = 10
+        core.isUserInteractionEnabled = false
+        addSubview(core)
+        let dot = UIView(frame: CGRect(x: 28, y: 28, width: 8, height: 8))
+        dot.backgroundColor = .white
+        dot.layer.cornerRadius = 4
+        dot.isUserInteractionEnabled = false
+        addSubview(dot)
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 }
 
 extension CLLocationCoordinate2D {

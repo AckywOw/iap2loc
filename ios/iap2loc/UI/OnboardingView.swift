@@ -27,6 +27,7 @@ struct OnboardingView: View {
 
                 footer
             }
+            .background(AppTheme.background)
             .navigationTitle("新手引导 \(page + 1)/\(total)")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -56,6 +57,12 @@ struct OnboardingView: View {
 
     private var welcome: some View {
         pageScaffold(title: "在 iPhone 上直接完成", subtitle: "iap2loc 把一个虚拟的 iAP2 配件注册到系统里，不需要蓝牙配对，也不需要另一台电脑。") {
+            Image("BrandMark")
+                .resizable().scaledToFit().frame(width: 88, height: 88)
+                .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+                .shadow(color: AppTheme.violet.opacity(0.18), radius: 24, y: 8)
+                .padding(.vertical, 12)
+                .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 10) {
                 bullet("支持 iOS 16 及以上，未越狱。")
                 bullet("链路完全在 App 进程内，延迟低、没有射频抖动。")
@@ -205,7 +212,7 @@ struct OnboardingView: View {
                 Button("上一步") {
                     withAnimation { page -= 1 }
                 }
-                .buttonStyle(.bordered)
+                .buttonStyle(SecondaryActionStyle())
             }
 
             Spacer()
@@ -214,22 +221,22 @@ struct OnboardingView: View {
                 Button("下一步") {
                     withAnimation { page += 1 }
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(PrimaryActionStyle())
                 .disabled(page == 0 && !accepted)
             } else {
                 Button("开始使用") { onFinish() }
-                    .buttonStyle(.borderedProminent)
+                .buttonStyle(PrimaryActionStyle())
             }
         }
         .padding(16)
-        .background(.bar)
+        .background(AppTheme.background)
     }
 
     private func pageScaffold<Content: View>(title: String, subtitle: String,
                                              @ViewBuilder content: () -> Content) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
-                Text(title).font(.title2.bold())
+                Text(title).font(.title2.bold()).foregroundStyle(AppTheme.text)
                 if !subtitle.isEmpty {
                     Text(subtitle).font(.subheadline).foregroundStyle(.secondary)
                 }

@@ -122,7 +122,26 @@ jobs:
           set -o pipefail
           xcodebuild -project iap2loc.xcodeproj -scheme iap2loc -configuration Debug \
             -destination 'id=${{ steps.simulator.outputs.udid }}' -derivedDataPath build \
+            -resultBundlePath build/TestResults.xcresult \
+            -parallel-testing-enabled NO \
             CODE_SIGNING_ALLOWED=NO test 2>&1 | tee "$RUNNER_TEMP/test.log"
+
+      - name: Export UI screenshots
+        if: always()
+        working-directory: ios
+        run: |
+          if [ -d build/TestResults.xcresult ]; then
+            xcrun xcresulttool export attachments --path build/TestResults.xcresult --output-path build/ui-screenshots
+          fi
+
+      - name: Upload UI screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: iap2loc-ios-ui-screenshots
+          path: ios/build/ui-screenshots
+          if-no-files-found: ignore
+          retention-days: 14
 
       - name: Report the test failures
         if: failure()

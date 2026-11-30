@@ -71,12 +71,27 @@ targets:
     dependencies:
       - target: iap2loc
 
+  iap2locUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: iap2locUITests
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.d1ngtalk.iap2locUITests
+        GENERATE_INFOPLIST_FILE: YES
+        CODE_SIGNING_ALLOWED: NO
+        TEST_TARGET_NAME: iap2loc
+    dependencies:
+      - target: iap2loc
+
 schemes:
   iap2loc:
     build:
       targets:
         iap2loc: all
         iap2locTests: [test]
+        iap2locUITests: [test]
     run:
       config: Debug
     test:
@@ -84,5 +99,6 @@ schemes:
       gatherCoverageData: false
       targets:
         - iap2locTests
+        - iap2locUITests
     archive:
       config: Release

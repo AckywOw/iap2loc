@@ -11,18 +11,74 @@ struct SettingsView: View {
     @State private var randomizeIdentity = true
     @State private var advanced = false
     @State private var importMessage: String?
+    @State private var confirmDelete = false
 
     var body: some View {
         NavigationStack {
-            Form {
-                identitySection
-                mfiSection
-                endpointSection
-                runtimeSection
-                supportSection
-                aboutSection
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    HStack(spacing: 16) {
+                        Image("BrandMark")
+                            .resizable().scaledToFit().frame(width: 64, height: 64)
+                            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                            .accessibilityHidden(true)
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("iap2loc").font(.title2.bold()).foregroundStyle(AppTheme.text)
+                            Text("让每一次定位，都在掌控之中。")
+                                .font(.caption).foregroundStyle(AppTheme.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                    .padding(.top, 16)
+                    .padding(.bottom, 24)
+
+                    SectionCard(title: "身份与认证") {
+                        NavigationLink {
+                            Form { identitySection }.settingsCanvas().navigationTitle("配件身份")
+                        } label: {
+                            SettingsLinkLabel(title: "配件身份", detail: "\(model.profile.name) · 序列号与轮换策略", symbol: "cpu")
+                        }
+                        .accessibilityIdentifier("settings.identity")
+                        NavigationLink {
+                            Form { mfiSection; identityRemovalSection }.settingsCanvas().navigationTitle("MFi 身份")
+                        } label: {
+                            SettingsLinkLabel(title: "MFi 身份", detail: "私钥、证书与匹配检查", symbol: "checkmark.shield",
+                                              status: mfiStatus, statusColor: mfiColor)
+                        }
+                        .accessibilityIdentifier("settings.mfi")
+                    }
+                    SectionCard(title: "设备与运行") {
+                        NavigationLink {
+                            Form { endpointSection }.settingsCanvas().navigationTitle("虚拟配件端点")
+                        } label: {
+                            SettingsLinkLabel(title: "虚拟配件端点", detail: "接口校验、探测与诊断", symbol: "cable.connector",
+                                              status: model.endpointAvailable ? "可用" : "不可用",
+                                              statusColor: model.endpointAvailable ? AppTheme.success : AppTheme.warning)
+                        }
+                        .accessibilityIdentifier("settings.endpoint")
+                        NavigationLink {
+                            Form { runtimeSection }.settingsCanvas().navigationTitle("运行偏好")
+                        } label: {
+                            SettingsLinkLabel(title: "运行偏好", detail: "后台保活、日志与默认周期", symbol: "slider.horizontal.3")
+                        }
+                        .accessibilityIdentifier("settings.runtime")
+                    }
+                    supportSection
+                    NavigationLink {
+                        Form { aboutSection }.settingsCanvas().navigationTitle("关于 iap2loc")
+                    } label: {
+                        SettingsLinkLabel(title: "关于 iap2loc", detail: AppModel.version, symbol: "info.circle")
+                    }
+                    .padding(.vertical, 20)
+                }
+                .buttonStyle(.plain)
+                .padding(.horizontal, AppTheme.inset)
+                .frame(maxWidth: 760)
+                .frame(maxWidth: .infinity)
             }
+            .background(AppTheme.background)
             .navigationTitle("设置")
+            .navigationBarTitleDisplayMode(.inline)
             .fileImporter(isPresented: $showImporter,
                           allowedContentTypes: [.data, .item],
                           allowsMultipleSelection: true) { result in
@@ -37,6 +93,7 @@ struct SettingsView: View {
                     if outcome.keyImported || outcome.certificateImported {
                         model.applyImportedIdentity()
                     }
+                    model.showToast(importMessage ?? "导入完成")
                 case let .failure(error):
                     importMessage = error.localizedDescription
                 }
@@ -53,9 +110,11 @@ struct SettingsView: View {
                     ScrollView {
                         Text(model.endpointDiagnostics)
                             .font(.system(.caption, design: .monospaced))
+                            .textSelection(.enabled)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .padding()
                     }
+                    .background(AppTheme.background)
                     .navigationTitle("端点诊断")
                     .toolbar {
                         ToolbarItem(placement: .topBarTrailing) {
@@ -65,6 +124,15 @@ struct SettingsView: View {
                 }
             }
             .onAppear(perform: sync)
+            .confirmationDialog("删除已导入的 MFi 身份？", isPresented: $confirmDelete, titleVisibility: .visible) {
+                Button("删除私钥与证书", role: .destructive) {
+                    model.identity.delete()
+                    importMessage = "已删除导入的私钥与证书"
+                    model.showToast("已删除 MFi 身份")
+                }
+            } message: {
+                Text("删除后，新建会话将无法进行 MFi 认证。你可以随时重新导入。")
+            }
         }
     }
 
@@ -83,13 +151,31 @@ struct SettingsView: View {
 
     // MARK: - Identity
 
-    private var identitySection: some View {
+    private var mfiStatus: String {
+        if model.identity.report?.keyMatchesCertificate == false { return "不匹配" }
+        if model.identity.reportError != nil { return "需检查" }
+        if model.identity.report?.keyMatchesCertificate == true { return "已匹配" }
+        if model.identity.isComplete { return "文件齐全" }
+        return model.identity.hasKey || model.identity.hasCertificate ? "待补全" : "待导入"
+    }
+
+    private var mfiColor: Color {
+        if model.identity.report?.keyMatchesCertificate == false || model.identity.reportError != nil { return AppTheme.error }
+        return model.identity.report?.keyMatchesCertificate == true ? AppTheme.success : AppTheme.warning
+    }
+
+    @ViewBuilder private var identitySection: some View {
         Section {
             ValueRow(label: "序列号", value: model.profile.serial, mono: true)
             ValueRow(label: "名称", value: model.profile.name)
             ValueRow(label: "型号", value: model.profile.model)
             ValueRow(label: "厂商", value: model.profile.manufacturer)
 
+        } header: {
+            Text("当前配件")
+        }
+        .listRowBackground(AppTheme.surface)
+        Section {
             Toggle("每次启动更换配件身份", isOn: $randomizeIdentity)
                 .onChange(of: randomizeIdentity) { value in
                     model.config.update(randomizeIdentity: value)
@@ -98,40 +184,57 @@ struct SettingsView: View {
             Button {
                 model.rotateIdentity()
             } label: {
-                Label("立即更换身份与地址", systemImage: "arrow.triangle.2.circlepath")
+                Label("立即更换配件身份", systemImage: "arrow.triangle.2.circlepath")
             }
         } header: {
-            Text("配件身份")
+            Text("身份轮换")
         } footer: {
             Text("iOS 会按配件记住上次的位置，换一个序列号能避免它沿用旧定位。更换后对之后新建的会话生效。iOS 只创建虚拟端点，不声明蓝牙地址。")
         }
+        .listRowBackground(AppTheme.surface)
     }
 
     // MARK: - MFi
 
     private var mfiSection: some View {
         Section {
+            HStack {
+                Text("认证材料")
+                Spacer()
+                StatusPill(text: mfiStatus, color: mfiColor)
+            }
+            ValueRow(label: "私钥文件", value: model.identity.hasKey ? "已导入" : "未导入")
+            ValueRow(label: "证书文件", value: model.identity.hasCertificate ? "已导入" : "未导入")
             if let warning = model.identity.warning {
                 Text(warning)
                     .font(.caption)
-                    .foregroundStyle(.orange)
+                    .foregroundStyle(AppTheme.warning)
             }
 
             if let report = model.identity.report {
                 ValueRow(label: "密钥", value: "P-256 · \(report.keyBits) bit", mono: true)
                 ValueRow(label: "证书", value: "\(report.certificates.count) 张")
-                ValueRow(label: "私钥匹配", value: matchText(report.keyMatchesCertificate))
+                HStack {
+                    Text("私钥匹配").foregroundStyle(AppTheme.secondary)
+                    Spacer()
+                    StatusPill(text: matchText(report.keyMatchesCertificate), color: mfiColor)
+                }
                 ForEach(report.certificates.indices, id: \.self) { index in
                     let info = report.certificates[index]
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(info.subject)
-                            .font(.caption)
+                    DisclosureGroup {
+                        Text(info.subject).font(.system(.caption, design: .monospaced))
+                            .textSelection(.enabled)
                         Text("签发者 \(info.issuer)")
                             .font(.caption2)
                             .foregroundStyle(.secondary)
                         Text(validityText(info))
                             .font(.caption2)
                             .foregroundStyle(info.isValid() ? Color.secondary : Color.red)
+                    } label: {
+                        VStack(alignment: .leading, spacing: 5) {
+                            Text("证书 \(index + 1)").font(.subheadline.weight(.medium))
+                            Text(info.subject).font(.caption).foregroundStyle(AppTheme.secondary).lineLimit(2)
+                        }
                     }
                 }
             } else if let error = model.identity.reportError {
@@ -141,16 +244,9 @@ struct SettingsView: View {
             Button {
                 showImporter = true
             } label: {
-                Label("导入 identity.pk8 与 certificate.p7b", systemImage: "square.and.arrow.down")
+                Label("导入私钥与证书", systemImage: "square.and.arrow.down")
             }
-
-            if model.identity.isComplete {
-                Button(role: .destructive) {
-                    model.identity.delete()
-                } label: {
-                    Label("删除已导入的身份", systemImage: "trash")
-                }
-            }
+            .accessibilityIdentifier("settings.importIdentity")
 
             if let importMessage {
                 Text(importMessage)
@@ -160,7 +256,23 @@ struct SettingsView: View {
         } header: {
             Text("MFi 身份")
         } footer: {
-            Text("也可以把两个文件放进「文件」App → 我的 iPhone → iap2loc → identity 目录。仓库不提供任何密钥；没有合法取得的身份，认证必然失败。")
+            Text("选择 identity.pk8（私钥）与 certificate.p7b（证书链），或放入「文件」App → 我的 iPhone → iap2loc → identity。材料仅保存在本机，需使用合法取得的身份。")
+        }
+        .listRowBackground(AppTheme.surface)
+    }
+
+    @ViewBuilder private var identityRemovalSection: some View {
+        if model.identity.hasKey || model.identity.hasCertificate {
+            Section {
+                Button(role: .destructive) { confirmDelete = true } label: {
+                    Label("删除已导入的身份", systemImage: "trash")
+                }
+            } header: {
+                Text("移除材料")
+            } footer: {
+                Text("删除本机保存的导入文件，之后可重新导入。")
+            }
+            .listRowBackground(AppTheme.error.opacity(0.07))
         }
     }
 
@@ -187,8 +299,8 @@ struct SettingsView: View {
             HStack {
                 Text("虚拟配件端点")
                 Spacer()
-                Text(model.endpointAvailable ? "可用" : "不可用")
-                    .foregroundStyle(model.endpointAvailable ? Color.green : Color.red)
+                StatusPill(text: model.endpointAvailable ? "可用" : "不可用",
+                           color: model.endpointAvailable ? AppTheme.success : AppTheme.error)
             }
 
             Toggle("严格 ABI 校验", isOn: setting(\.strictABI))
@@ -215,6 +327,7 @@ struct SettingsView: View {
         } footer: {
             Text("端点通过 CoreAccessories 的私有接口在进程内注册，走 Generic 传输，不经过 USB 或蓝牙，也不需要系统配对。识别里声明的 USB 组件（16）只是 iOS 的必填项。\n\n标记交换只做一次：默认交给 iAP2 链路的 detect（15 秒窗口，每秒重发），端点的独立探测保持关闭。两个都开会把回显读走，链路的 Detect 就等不到 marker。")
         }
+        .listRowBackground(AppTheme.surface)
     }
 
     // MARK: - Runtime
@@ -230,24 +343,25 @@ struct SettingsView: View {
         } footer: {
             Text("后台保活需要「定位」权限：没有它，App 进入后台几分钟后会被挂起，端点随之失效。地图选点与搜索结果会自动从 GCJ-02 换算成 WGS-84 再下发，手动输入的经纬度按 WGS-84 处理。")
         }
+        .listRowBackground(AppTheme.surface)
     }
 
     // MARK: - Support
 
     private var supportSection: some View {
-        Section("帮助") {
+        SectionCard(title: "帮助与支持") {
             Button {
                 showOnboarding = true
             } label: {
-                Label("新手引导", systemImage: "sparkles")
+                SettingsLinkLabel(title: "新手引导", detail: "从导入身份到验证定位", symbol: "sparkles")
             }
             Button {
                 showHelp = true
             } label: {
-                Label("使用说明", systemImage: "book")
+                SettingsLinkLabel(title: "使用说明", detail: "连接流程与常见问题", symbol: "book")
             }
             ShareLink(item: Log.exportText()) {
-                Label("导出日志", systemImage: "square.and.arrow.up")
+                SettingsLinkLabel(title: "导出日志", detail: "分享完整事件记录", symbol: "square.and.arrow.up")
             }
         }
     }
@@ -262,5 +376,40 @@ struct SettingsView: View {
         } header: {
             Text("关于")
         }
+        .listRowBackground(AppTheme.surface)
+    }
+}
+
+private struct SettingsLinkLabel: View {
+    let title: String
+    let detail: String
+    let symbol: String
+    var status: String? = nil
+    var statusColor: Color = AppTheme.cyan
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 14) {
+            Image(systemName: symbol)
+                .font(.body.weight(.medium))
+                .foregroundStyle(AppTheme.cyan)
+                .frame(width: 36, height: 36)
+                .background(AppTheme.cyan.opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 6) {
+                Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(AppTheme.text)
+                Text(detail).font(.caption).foregroundStyle(AppTheme.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                if let status { StatusPill(text: status, color: statusColor) }
+            }
+            Spacer(minLength: 0)
+            Image(systemName: "chevron.right")
+                .font(.caption2.weight(.semibold)).foregroundStyle(AppTheme.secondary)
+                .padding(.top, 10)
+                .accessibilityHidden(true)
+        }
+        .frame(maxWidth: .infinity, minHeight: 54, alignment: .leading)
+        .padding(.vertical, 6)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
     }
 }
