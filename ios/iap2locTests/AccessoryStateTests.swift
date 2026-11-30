@@ -13,8 +13,7 @@ final class AccessoryStateTests: XCTestCase {
 
     func testNoSessionIsIdleUntilTheUserAsksForALocation() {
         XCTAssertEqual(AccessoryStateResolver.resolve(desired: false, unavailable: nil, snapshots: []), .idle)
-        XCTAssertEqual(AccessoryStateResolver.resolve(desired: true, unavailable: nil, snapshots: []),
-                       .connecting(.connecting))
+        XCTAssertEqual(AccessoryStateResolver.resolve(desired: true, unavailable: nil, snapshots: []), .idle)
     }
 
     func testAnUnavailableEndpointWinsOverEveryOtherState() {
@@ -58,5 +57,18 @@ final class AccessoryStateTests: XCTestCase {
         XCTAssertEqual(AccessoryStateResolver.resolve(desired: false, unavailable: nil,
                                                       snapshots: [snapshot(stage: .stopped)]),
                        .idle)
+    }
+
+    func testAuthenticationAndIdentificationRejectionAreFailures() {
+        var rejected = snapshot(stage: .authenticating)
+        rejected.authenticationFailed = true
+        guard case .failed = AccessoryStateResolver.resolve(desired: true, unavailable: nil, snapshots: [rejected]) else {
+            return XCTFail("authentication rejection must not stay connecting")
+        }
+        rejected.authenticationFailed = false
+        rejected.identification = .rejected
+        guard case .failed = AccessoryStateResolver.resolve(desired: true, unavailable: nil, snapshots: [rejected]) else {
+            return XCTFail("identification rejection must not stay connecting")
+        }
     }
 }

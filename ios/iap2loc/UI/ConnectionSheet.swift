@@ -66,7 +66,7 @@ struct ConnectionSheet: View {
                     } label: {
                         Label("重新连接虚拟配件", systemImage: "arrow.clockwise")
                     }
-                    .disabled(!model.endpointAvailable)
+                    .disabled(!model.endpointAvailable || !model.targetSelected || model.locationState.isDesired)
                     .accessibilityIdentifier("connection.retry")
 
                     Button {

@@ -1,14 +1,8 @@
 import Foundation
 import Combine
 
-/// What the user asked the location engine to do. This is deliberately separate from
-/// `AccessoryLinkState`: a running location can outlive a broken accessory for a few seconds while
-/// the coordinator rebuilds the endpoint, and the console must not call that "location stopped".
 enum LocationRunState: Equatable {
-    case idle
-    case preparing
-    case running
-    case stopping
+    case idle, preparing, running, stopping
     case failed(String)
 
     var title: String {
@@ -29,14 +23,8 @@ enum LocationRunState: Equatable {
     }
 }
 
-/// How the virtual accessory is doing. Only the diagnostics sheet and the logs need this; the
-/// main screen stays on `LocationRunState`.
 enum AccessoryLinkState: Equatable {
-    case unavailable(String)
-    case idle
-    case connecting(SessionStage)
-    case ready
-    case failed(String)
+    case unavailable(String), idle, connecting(SessionStage), ready, failed(String)
 
     var title: String {
         switch self {
@@ -48,258 +36,258 @@ enum AccessoryLinkState: Equatable {
         }
     }
 
-    var isReady: Bool {
-        if case .ready = self { return true }
-        return false
-    }
+    var isReady: Bool { self == .ready }
 }
 
-/// Pure state mapping, kept out of the coordinator so the rules are testable without an endpoint.
 enum AccessoryStateResolver {
-    static func resolve(desired: Bool,
-                        unavailable: String?,
-                        snapshots: [SessionSnapshot]) -> AccessoryLinkState {
+    static func resolve(desired: Bool, unavailable: String?, snapshots: [SessionSnapshot]) -> AccessoryLinkState {
         if let unavailable, !unavailable.isEmpty { return .unavailable(unavailable) }
-        guard let first = snapshots.first else {
-            return desired ? .connecting(.connecting) : .idle
-        }
+        guard let first = snapshots.first else { return .idle }
+        if first.authenticationFailed { return .failed("MFi 认证被拒绝，请检查身份材料") }
+        if first.identification == .rejected { return .failed("配件身份被拒绝，请检查配件配置") }
         switch first.stage {
-        case .failed:
-            return .failed(first.error ?? "链路中断")
-        case .streaming, .waitingSubscription:
-            return .ready
-        case .stopped:
-            return desired ? .connecting(.connecting) : .idle
-        case .connecting, .link, .identifying, .authenticating:
-            return .connecting(first.stage)
+        case .failed: return .failed(first.error ?? "链路中断")
+        case .streaming, .waitingSubscription: return .ready
+        case .stopped: return .idle
+        case .connecting, .link, .identifying, .authenticating: return .connecting(first.stage)
         }
     }
 }
 
-/// Owns the virtual accessory from the first launch to the last teardown.
-///
-/// The console no longer has a "register accessory" button: starting a location asks this object
-/// for a connection, and it creates the endpoint, keeps the link alive, retries a bounded number
-/// of times when the link dies, and releases everything when the user stops.
-@MainActor
-final class AccessoryCoordinator: ObservableObject {
-    static let maxRetries = 3
+/// The production driver uses the existing protocol teardown and endpoint factory unchanged.
+/// Serialising replacement/close keeps those blocking operations off the main actor.
+protocol AccessorySessionManaging: AnyObject {
+    func open(rate: Int, completion: @escaping () -> Void)
+    func close(completion: @escaping () -> Void)
+    var snapshots: [SessionSnapshot] { get }
+}
 
-    @Published private(set) var location: LocationRunState = .idle
-    @Published private(set) var link: AccessoryLinkState = .idle
-    /// A human-readable line for the diagnostics sheet, e.g. "连接失败，正在重试（2/3）".
-    @Published private(set) var diagnostic: String?
-    @Published private(set) var retryCount = 0
-
+final class AccessorySessionDriver: AccessorySessionManaging {
     private let manager: SessionManager
     private let settings: AppSettings
-    private let reporter: LocationReporter
     private let profile: () -> AccessoryProfile
+    private let queue = DispatchQueue(label: "iap2.accessory-lifecycle", qos: .userInitiated)
 
-    private var wantsLocation = false
-    private var retryScheduled = false
-    private var gaveUp = false
-    private var retryTask: DispatchWorkItem?
-    private var rate = 250
-
-    init(manager: SessionManager,
-         settings: AppSettings,
-         reporter: LocationReporter,
-         profile: @escaping () -> AccessoryProfile) {
+    init(manager: SessionManager, settings: AppSettings, profile: @escaping () -> AccessoryProfile) {
         self.manager = manager
         self.settings = settings
-        self.reporter = reporter
         self.profile = profile
     }
 
+    var snapshots: [SessionSnapshot] { manager.list().map(SessionSnapshot.init) }
+
+    func open(rate: Int, completion: @escaping () -> Void) {
+        // Read UI-owned preferences before handing work to the serial queue.
+        let options = settings.virtualAccessoryOptions
+        let request = RunRequest(label: "虚拟配件", rate: rate, identityDirectory: nil,
+                                 transportComponent: .usb, profile: profile(),
+                                 makeTransport: { try VirtualAccessory.makeTransport(options: options) })
+        queue.async { [manager] in
+            manager.stopAll()
+            manager.add(request)
+            DispatchQueue.main.async(execute: completion)
+        }
+    }
+
+    func close(completion: @escaping () -> Void) {
+        queue.async { [manager] in
+            manager.stopAll()
+            DispatchQueue.main.async(execute: completion)
+        }
+    }
+
+    deinit {
+        let manager = manager
+        queue.async { manager.stopAll() }
+    }
+}
+
+/// Location intent, actual streaming and accessory connectivity are independent. The UI sends
+/// intents here; it never registers endpoints or manages retry timers itself.
+@MainActor
+final class AccessoryCoordinator: ObservableObject {
+    static let maxRetries = 3
+    typealias Schedule = (TimeInterval, @escaping () -> Void) -> (() -> Void)
+
+    @Published private(set) var location: LocationRunState = .idle
+    @Published private(set) var link: AccessoryLinkState = .idle
+    @Published private(set) var diagnostic: String?
+    @Published private(set) var retryCount = 0
+
+    private let driver: AccessorySessionManaging
+    private let unavailableReason: () -> String?
+    private let startReporting: () -> Void
+    private let stopReporting: () -> Void
+    private let schedule: Schedule
+    private var wantsLocation = false
+    private var terminalFailure = false
+    private var operationPending = false
+    private var cancelScheduledRetry: (() -> Void)?
+    private var generation = UUID()
+    private var rate = 250
+
+    convenience init(manager: SessionManager, settings: AppSettings, reporter: LocationReporter,
+                     profile: @escaping () -> AccessoryProfile) {
+        self.init(driver: AccessorySessionDriver(manager: manager, settings: settings, profile: profile),
+                  unavailableReason: {
+                      VirtualAccessory.isAvailable ? nil : (VirtualAccessory.loadError ?? "当前系统不支持虚拟配件端点")
+                  }, startReporting: { if settings.keepAlive { reporter.start() } },
+                  stopReporting: { reporter.stop() })
+    }
+
+    init(driver: AccessorySessionManaging, unavailableReason: @escaping () -> String?,
+         startReporting: @escaping () -> Void, stopReporting: @escaping () -> Void,
+         schedule: @escaping Schedule = AccessoryCoordinator.scheduleOnMain) {
+        self.driver = driver
+        self.unavailableReason = unavailableReason
+        self.startReporting = startReporting
+        self.stopReporting = stopReporting
+        self.schedule = schedule
+    }
+
+    deinit { cancelScheduledRetry?() }
+
     var isLocationDesired: Bool { wantsLocation }
 
-    var endpointAvailable: Bool { VirtualAccessory.isAvailable }
-
-    // MARK: - Intent
-
     func startLocation(rate: Int) {
+        guard !wantsLocation, location != .stopping else { return }
         self.rate = rate
-        guard !wantsLocation else { return }
-        wantsLocation = true
+        generation = UUID()
+        terminalFailure = false
         retryCount = 0
-        gaveUp = false
         diagnostic = nil
-
-        guard endpointAvailable else {
-            let reason = VirtualAccessory.loadError ?? "当前系统不支持虚拟配件端点"
-            link = .unavailable(reason)
-            location = .failed(reason)
-            diagnostic = reason
-            wantsLocation = false
-            Log.error("[配件管理] 无法启动：\(reason)")
+        wantsLocation = true
+        guard let reason = unavailableReason() else {
+            startReporting()
+            openSession()
             return
         }
-
-        // Location updates keep the process alive while it streams; the endpoint itself cannot
-        // outlive a suspended app, and iOS gives no general background execution. The setting is
-        // honoured because a user may prefer to keep the app in the foreground only.
-        if settings.keepAlive { reporter.start() }
-        openSession()
+        fail(reason, unavailable: true)
     }
 
     func stopLocation() {
+        guard location != .stopping else { return }
         wantsLocation = false
+        terminalFailure = false
+        generation = UUID()
         cancelRetry()
-        gaveUp = false
         diagnostic = nil
-
-        guard location != .idle || !manager.list().isEmpty else {
-            link = .idle
-            return
-        }
-
+        stopReporting()
         location = .stopping
-        manager.stopAll()
-        reporter.stop()
-        link = .idle
-        location = .idle
-        Log.info("[配件管理] 定位已停止，虚拟配件已释放")
-    }
-
-    /// Called by the status sheet. Also usable after the automatic retries are exhausted.
-    func retryNow() {
-        retryCount = 0
-        gaveUp = false
-        cancelRetry()
-        wantsLocation = true
-
-        guard endpointAvailable else {
-            let reason = VirtualAccessory.loadError ?? "当前系统不支持虚拟配件端点"
-            link = .unavailable(reason)
-            location = .failed(reason)
-            diagnostic = reason
-            wantsLocation = false
-            return
+        operationPending = true
+        let token = generation
+        driver.close { [weak self] in
+            guard let self, self.generation == token else { return }
+            self.operationPending = false
+            self.location = .idle
+            self.link = .idle
+            Log.info("[配件管理] 定位已停止，虚拟配件已释放")
         }
-
-        if settings.keepAlive { reporter.start() }
-        openSession()
     }
 
-    /// Rebuilds the session after the user imports MFi material: a session that started without a
-    /// signer can never authenticate, and waiting for a manual restart is poor feedback.
+    /// Explicit recovery after a failed start, using the current rate rather than a stale one.
+    func retryNow(rate: Int) {
+        guard case .failed = location else { return }
+        startLocation(rate: rate)
+    }
+
     func restartAfterIdentityChange() {
-        guard wantsLocation else { return }
-        retryCount = 0
-        gaveUp = false
+        guard wantsLocation, location != .stopping else { return }
+        generation = UUID()
         cancelRetry()
+        retryCount = 0
         openSession()
     }
 
-    /// iOS can suspend the process while it is in the background. When it comes back, rebuild the
-    /// endpoint if the session did not survive instead of silently showing a stale "running".
     func resumeIfNeeded() {
-        guard wantsLocation, !retryScheduled else { return }
-        let stages = manager.list().map { $0.stage }
-        if stages.isEmpty || stages.contains(.failed) || stages.contains(.stopped) {
-            openSession()
-        }
+        guard wantsLocation, !terminalFailure, !operationPending, cancelScheduledRetry == nil else { return }
+        // Going foreground follows the same bounded retry policy as polling.
+        refresh(snapshots: driver.snapshots)
     }
-
-    // MARK: - Session
 
     private func openSession() {
-        guard wantsLocation else { return }
-        retryScheduled = false
+        guard wantsLocation, !terminalFailure else { return }
         location = .preparing
-        diagnostic = nil
-
-        // One published endpoint per process: replacing the old session is the only safe sequence.
-        manager.stopAll()
-
-        let options = settings.virtualAccessoryOptions
-        let accessoryProfile = profile()
-        let interval = rate
-        let request = RunRequest(
-            label: "虚拟配件",
-            rate: interval,
-            identityDirectory: nil,
-            transportComponent: .usb,
-            profile: accessoryProfile,
-            makeTransport: { try VirtualAccessory.makeTransport(options: options) }
-        )
-        manager.add(request)
+        link = .connecting(.connecting)
+        operationPending = true
+        let token = generation
+        driver.open(rate: rate) { [weak self] in
+            guard let self, self.generation == token else { return }
+            self.operationPending = false
+        }
         Log.info("[配件管理] 创建虚拟配件连接（尝试 \(retryCount + 1)）")
     }
 
-    // MARK: - Observation
-
-    /// Fed by `AppModel.refresh` on the main thread, once every 400 ms.
     func refresh(snapshots: [SessionSnapshot]) {
-        let unavailable = endpointAvailable
-            ? nil
-            : (VirtualAccessory.loadError ?? "当前系统不支持虚拟配件端点")
-        let resolved = AccessoryStateResolver.resolve(desired: wantsLocation,
-                                                      unavailable: unavailable,
-                                                      snapshots: snapshots)
+        guard wantsLocation, !terminalFailure, !operationPending else { return }
+        let resolved = AccessoryStateResolver.resolve(desired: true, unavailable: unavailableReason(), snapshots: snapshots)
         if resolved != link { link = resolved }
-
         switch resolved {
         case .ready:
-            retryCount = 0
-            gaveUp = false
-            if wantsLocation { location = .running }
-
+            if cancelScheduledRetry != nil { generation = UUID() }
+            cancelRetry()
+            if snapshots.first?.subscribed == true {
+                retryCount = 0
+                diagnostic = nil
+                location = .running
+            } else {
+                location = .preparing
+                diagnostic = "配件已连接，等待系统订阅定位数据"
+            }
         case let .failed(message):
-            if wantsLocation { scheduleRetry(after: message) }
-
-        case let .unavailable(message):
-            if wantsLocation {
-                wantsLocation = false
-                location = .failed(message)
-                diagnostic = message
+            if snapshots.first?.authenticationFailed == true || snapshots.first?.identification == .rejected {
+                fail(message)
+            } else {
+                scheduleRetry(after: message)
             }
-
+        case let .unavailable(message): fail(message, unavailable: true)
         case .connecting:
-            if wantsLocation, location != .stopping { location = .preparing }
-
+            location = .preparing
         case .idle:
-            if wantsLocation, !retryScheduled {
-                openSession()
-            } else if !wantsLocation, location != .stopping {
-                location = .idle
-            }
+            scheduleRetry(after: "虚拟配件连接已结束")
         }
+    }
+
+    private func fail(_ message: String, unavailable: Bool = false) {
+        terminalFailure = true
+        wantsLocation = false
+        generation = UUID()
+        cancelRetry()
+        operationPending = false
+        location = .failed(message)
+        link = unavailable ? .unavailable(message) : .failed(message)
+        diagnostic = message
+        stopReporting()
+        driver.close(completion: {})
+        Log.error("[配件管理] \(message)")
     }
 
     private func scheduleRetry(after message: String) {
-        guard wantsLocation, !retryScheduled, !gaveUp else { return }
-
+        guard cancelScheduledRetry == nil else { return }
         guard retryCount < Self.maxRetries else {
-            gaveUp = true
-            location = .failed(message)
-            diagnostic = "虚拟配件连接失败：\(message)"
-            Log.error("[配件管理] 重试 \(Self.maxRetries) 次后仍失败：\(message)")
+            fail("重试 \(Self.maxRetries) 次后仍失败：\(message)")
             return
         }
-
         retryCount += 1
-        retryScheduled = true
         location = .preparing
         diagnostic = "连接失败，正在重试（\(retryCount)/\(Self.maxRetries)）"
         Log.warn("[配件管理] \(diagnostic ?? "")：\(message)")
-
-        let work = DispatchWorkItem { [weak self] in
-            Task { @MainActor [weak self] in
-                guard let self else { return }
-                self.retryScheduled = false
-                guard self.wantsLocation, !self.gaveUp else { return }
-                self.openSession()
-            }
+        let token = generation
+        cancelScheduledRetry = schedule(Double(retryCount) * 1.5) { [weak self] in
+            guard let self, self.generation == token, self.wantsLocation, !self.terminalFailure else { return }
+            self.cancelScheduledRetry = nil
+            self.openSession()
         }
-        retryTask = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + Double(retryCount) * 1.5, execute: work)
     }
 
     private func cancelRetry() {
-        retryTask?.cancel()
-        retryTask = nil
-        retryScheduled = false
+        cancelScheduledRetry?()
+        cancelScheduledRetry = nil
+    }
+
+    nonisolated private static func scheduleOnMain(after delay: TimeInterval, action: @escaping () -> Void) -> (() -> Void) {
+        let work = DispatchWorkItem(block: action)
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+        return { work.cancel() }
     }
 }

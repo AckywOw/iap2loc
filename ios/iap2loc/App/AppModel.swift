@@ -14,6 +14,29 @@ struct SessionSnapshot: Identifiable {
     var authenticationFailed: Bool
     var subscribed: Bool
     var authenticated: Bool
+
+    init(id: String, label: String, stage: SessionStage, link: String, sent: Int, error: String?,
+         hasIdentity: Bool, identification: IdentificationState?, authenticationFailed: Bool,
+         subscribed: Bool, authenticated: Bool) {
+        self.id = id
+        self.label = label
+        self.stage = stage
+        self.link = link
+        self.sent = sent
+        self.error = error
+        self.hasIdentity = hasIdentity
+        self.identification = identification
+        self.authenticationFailed = authenticationFailed
+        self.subscribed = subscribed
+        self.authenticated = authenticated
+    }
+
+    init(_ session: RunSession) {
+        self.init(id: session.id, label: session.label, stage: session.stage, link: session.linkState,
+                  sent: session.sent, error: session.lastError, hasIdentity: session.hasIdentity,
+                  identification: session.identification, authenticationFailed: session.authenticationFailed,
+                  subscribed: session.subscribed, authenticated: session.authenticated)
+    }
 }
 
 /// What the editor shows. Text fields keep strings so a half-typed number never moves the target.
@@ -87,7 +110,7 @@ final class AppModel: ObservableObject {
     /// The place name shown in the control panel; nil means "use the coordinates".
     @Published var targetName: String?
     /// False after "clear target": the map keeps its position but nothing is streamed.
-    @Published var targetSelected = true
+    @Published var targetSelected = false
     /// Bumped when the camera should go back to the target (home fix, search, favorites, button).
     @Published var mapRecenterToken = 0
 
@@ -103,10 +126,6 @@ final class AppModel: ObservableObject {
     private var homeApplied = false
     private var userMovedTarget = false
     private var cancellables = Set<AnyCancellable>()
-    #if DEBUG
-    /// Set only by UI tests that need to render the running layout without an endpoint.
-    private var previewLocation: LocationRunState?
-    #endif
 
     deinit {
         refreshTimer?.invalidate()
@@ -115,12 +134,7 @@ final class AppModel: ObservableObject {
     var hasRunningSession: Bool { locationState == .running }
 
     /// The location state the console shows. Kept separate from the accessory state on purpose.
-    var locationState: LocationRunState {
-        #if DEBUG
-        if let previewLocation { return previewLocation }
-        #endif
-        return accessory.location
-    }
+    var locationState: LocationRunState { accessory.location }
 
     var accessoryState: AccessoryLinkState { accessory.link }
 
@@ -191,12 +205,6 @@ final class AppModel: ObservableObject {
         config.prepareForRun(localAdapter: nil)
         showOnboarding = !settings.onboardingDone
 
-        #if DEBUG
-        if ProcessInfo.processInfo.arguments.contains("-uiPreviewRunning") {
-            previewLocation = .running
-        }
-        #endif
-
         // Resolve the private client off the main thread: sharedClient opens the XPC connection.
         DispatchQueue.global(qos: .utility).async { VirtualAccessory.warmUp() }
 
@@ -226,21 +234,7 @@ final class AppModel: ObservableObject {
 
     func refresh() {
         target = manager.target.snapshot()
-        sessions = manager.list().map { session in
-            SessionSnapshot(
-                id: session.id,
-                label: session.label,
-                stage: session.stage,
-                link: session.linkState,
-                sent: session.sent,
-                error: session.lastError,
-                hasIdentity: session.hasIdentity,
-                identification: session.identification,
-                authenticationFailed: session.authenticationFailed,
-                subscribed: session.subscribed,
-                authenticated: session.authenticated
-            )
-        }
+        sessions = manager.list().map(SessionSnapshot.init)
 
         // Start at the phone's own position, the way the Android build does, until the user moves it.
         if !homeApplied, !userMovedTarget, let location = reporter.lastLocation {
@@ -274,7 +268,8 @@ final class AppModel: ObservableObject {
     }
 
     func retryAccessory() {
-        accessory.retryNow()
+        guard targetSelected else { showToast("请先在地图上选择目标位置"); return }
+        accessory.retryNow(rate: draft.rate)
         refreshLater()
     }
 
@@ -291,6 +286,7 @@ final class AppModel: ObservableObject {
 
     func rotateIdentity() {
         let profile = manager.rotateIdentity(localAdapter: nil)
+        accessory.restartAfterIdentityChange()
         Log.ok("配件身份已更换：\(profile.serial)")
         showToast("已更换配件身份：\(profile.serial)")
     }
@@ -363,6 +359,8 @@ final class AppModel: ObservableObject {
 
     /// Clears the target without touching the camera, so the empty state is reachable.
     func clearTarget() {
+        accessory.stopLocation()
+        userMovedTarget = true
         targetSelected = false
         targetName = nil
         Log.info("已清除目标位置")
@@ -385,7 +383,7 @@ final class AppModel: ObservableObject {
 
     func setMode(_ mode: TargetMode) {
         draft.mode = mode
-        if mode == .path && route.isEmpty {
+        if mode == .path && route.isEmpty && targetSelected {
             route = [RouteVertex(GeoPoint(target.latitude, target.longitude))]
             routeDirty = true
         }
@@ -424,6 +422,8 @@ final class AppModel: ObservableObject {
             routeDirty = true
             draft.mode = .path
             userMovedTarget = true
+            targetSelected = !vertices.isEmpty
+            targetName = url.deletingPathExtension().lastPathComponent
             applyDraft(quiet: true)
             showToast("已导入 \(vertices.count) 个路径点")
             Log.ok("导入 GPX：\(url.lastPathComponent)，\(vertices.count) 个点")

@@ -32,7 +32,6 @@ struct ControlPanel: View {
         .liquidGlass(in: shape)
         .overlay(shape.strokeBorder(Color.white.opacity(0.09)))
         .floatingShadow()
-        .accessibilityIdentifier("console.panel")
     }
 
     // MARK: - Handle

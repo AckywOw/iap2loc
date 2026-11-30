@@ -1,7 +1,7 @@
 import XCTest
 
 /// Exercises the production map-first console and the real startup logs. No mock sessions, no
-/// identity material; the running layout is the only state rendered from a launch argument.
+/// identity material or simulated running state. Hardware streaming requires a real iPhone.
 final class InterfaceTests: XCTestCase {
     private var app: XCUIApplication!
 
@@ -18,15 +18,13 @@ final class InterfaceTests: XCTestCase {
             app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
         }
         app.launch()
-        XCTAssertTrue(app.buttons["console.start"].waitForExistence(timeout: 20)
-                      || app.buttons["console.stop"].exists
-                      || app.buttons["console.busy"].exists,
+        XCTAssertTrue(app.buttons["console.status"].waitForExistence(timeout: 20),
                       "the console did not appear")
     }
 
     private func capture(_ name: String) {
         Thread.sleep(forTimeInterval: 1)
-        let attachment = XCTAttachment(screenshot: app.screenshot())
+        let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         attachment.name = name
         attachment.lifetime = .keepAlways
         add(attachment)
@@ -96,15 +94,20 @@ final class InterfaceTests: XCTestCase {
         XCTAssertFalse(app.buttons["console.start"].isEnabled)
     }
 
-    /// The running layout cannot be produced by a simulator without an endpoint, so it is rendered
-    /// from a DEBUG-only launch argument. Real streaming is verified on device.
-    func testRunningLayout() {
-        launch(extra: ["-uiPreviewRunning"])
-        XCTAssertTrue(app.buttons["console.stop"].waitForExistence(timeout: 10))
-        capture("07-running")
+    /// Exercise the genuine unsupported-endpoint response. Never turn an unavailable endpoint into
+    /// a successful running screenshot; the on-device checklist covers actual streaming.
+    func testUnavailableEndpointFeedback() {
+        launch()
+        XCTAssertFalse(app.buttons["console.start"].isEnabled)
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.42)).tap()
+        XCTAssertTrue(app.buttons["console.start"].isEnabled)
+        app.buttons["console.start"].tap()
+        XCTAssertTrue(app.buttons["console.start"].waitForExistence(timeout: 10))
+        XCTAssertEqual(app.buttons["console.status"].label, "定位状态：连接异常")
+        capture("07-endpoint-unavailable")
         app.buttons["console.status"].tap()
         XCTAssertTrue(app.navigationBars["定位状态"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts["定位状态"].exists)
+        XCTAssertTrue(app.staticTexts["端点不可用"].exists)
         capture("08-connection-sheet")
     }
 
