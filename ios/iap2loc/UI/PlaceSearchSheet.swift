@@ -183,26 +183,10 @@ struct PlaceSearchSheet: View {
 
     /// Accepts "31.23,121.47" or "31.23 121.47" while the user types.
     private var parsedCoordinate: GeoPoint? {
-        Self.parse(model.placeQuery)
+        CoordinateInput.parse(model.placeQuery)
     }
 
     private var parsedManual: GeoPoint? {
-        guard let lat = Double(latitude.trimmingCharacters(in: .whitespaces)),
-              let lon = Double(longitude.trimmingCharacters(in: .whitespaces)) else { return nil }
-        return Self.validate(lat, lon)
-    }
-
-    private static func parse(_ text: String) -> GeoPoint? {
-        let parts = text
-            .replacingOccurrences(of: "，", with: ",")
-            .split(whereSeparator: { $0 == "," || $0 == " " || $0 == "\t" })
-            .compactMap { Double($0) }
-        guard parts.count == 2 else { return nil }
-        return validate(parts[0], parts[1])
-    }
-
-    private static func validate(_ latitude: Double, _ longitude: Double) -> GeoPoint? {
-        guard abs(latitude) <= 90, abs(longitude) <= 180, latitude != 0 || longitude != 0 else { return nil }
-        return GeoPoint(latitude, longitude)
+        CoordinateInput.parse("\(latitude),\(longitude)")
     }
 }

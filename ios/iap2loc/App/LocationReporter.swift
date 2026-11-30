@@ -13,6 +13,7 @@ final class LocationReporter: NSObject, ObservableObject, CLLocationManagerDeleg
 
     private let manager = CLLocationManager()
     private var running = false
+    private var fixRequested = false
 
     var isAuthorized: Bool {
         status == .authorizedWhenInUse || status == .authorizedAlways
@@ -28,6 +29,20 @@ final class LocationReporter: NSObject, ObservableObject, CLLocationManagerDeleg
 
     func requestPermission() {
         manager.requestWhenInUseAuthorization()
+    }
+
+    /// A foreground map action needs one fix, not a background location session.
+    func requestFix() {
+        detail = nil
+        fixRequested = true
+        if isAuthorized {
+            manager.requestLocation()
+        } else if status == .notDetermined {
+            manager.requestWhenInUseAuthorization()
+        } else {
+            fixRequested = false
+            detail = "定位权限已关闭，请在系统设置中允许 iap2loc 使用定位"
+        }
     }
 
     /// Keeps the app alive while it streams: without location updates iOS suspends the process and
@@ -51,6 +66,13 @@ final class LocationReporter: NSObject, ObservableObject, CLLocationManagerDeleg
 
     func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
         status = manager.authorizationStatus
+        if fixRequested && isAuthorized { manager.requestLocation() }
+        if status == .denied || status == .restricted {
+            fixRequested = false
+            manager.stopUpdatingLocation()
+            manager.allowsBackgroundLocationUpdates = false
+            detail = "定位权限已关闭，请在系统设置中允许 iap2loc 使用定位"
+        }
         if running && isAuthorized {
             manager.allowsBackgroundLocationUpdates = true
             manager.pausesLocationUpdatesAutomatically = false
@@ -61,6 +83,7 @@ final class LocationReporter: NSObject, ObservableObject, CLLocationManagerDeleg
     func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
         guard let location = locations.last else { return }
         lastLocation = location
+        fixRequested = false
         producedByAccessory = location.sourceInformation?.isProducedByAccessory
         detail = nil
     }

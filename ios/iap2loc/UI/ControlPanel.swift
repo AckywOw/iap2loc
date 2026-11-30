@@ -5,12 +5,14 @@ import SwiftUI
 struct ControlPanel: View {
     @ObservedObject var model: AppModel
     @Binding var expanded: Bool
+    var maxHeight: CGFloat
     var onConfig: () -> Void
     var onRoute: () -> Void
     var onFavorite: () -> Void
     var onClear: () -> Void
 
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var shape: RoundedRectangle {
         RoundedRectangle(cornerRadius: AppTheme.panelRadius, style: .continuous)
@@ -22,15 +24,17 @@ struct ControlPanel: View {
             targetRow
             primaryAction
             if expanded {
-                details
-                    .transition(.opacity.combined(with: .move(edge: .bottom)))
+                ScrollView {
+                    details.padding(.bottom, 4)
+                }
+                .accessibilityIdentifier("console.panel.details")
             }
         }
         .padding(.horizontal, 16)
         .padding(.top, 8)
         .padding(.bottom, 16)
+        .frame(height: expanded ? maxHeight : nil)
         .liquidGlass(in: shape)
-        .overlay(shape.strokeBorder(Color.white.opacity(0.09)))
         .floatingShadow()
     }
 
@@ -43,7 +47,7 @@ struct ControlPanel: View {
             Capsule()
                 .fill(Color.white.opacity(0.26))
                 .frame(width: 38, height: 5)
-                .frame(maxWidth: .infinity, minHeight: 18)
+                .frame(maxWidth: .infinity, minHeight: 32)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -63,7 +67,7 @@ struct ControlPanel: View {
 
     private func setExpanded(_ value: Bool) {
         guard expanded != value else { return }
-        withAnimation(.easeInOut(duration: 0.26)) { expanded = value }
+        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.26)) { expanded = value }
     }
 
     // MARK: - Target
@@ -96,12 +100,12 @@ struct ControlPanel: View {
 
             Spacer(minLength: 4)
 
-            if model.targetSelected {
+            if model.targetSelected && !typeSize.isAccessibilitySize {
                 Button(action: onFavorite) {
                     Image(systemName: "heart")
                         .font(.system(size: 15, weight: .semibold))
                         .foregroundStyle(AppTheme.secondary)
-                        .frame(width: 38, height: 38)
+                        .frame(width: 44, height: 44)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -112,7 +116,7 @@ struct ControlPanel: View {
                     Image(systemName: "xmark.circle.fill")
                         .font(.system(size: 17, weight: .regular))
                         .foregroundStyle(AppTheme.secondary.opacity(0.8))
-                        .frame(width: 38, height: 38)
+                        .frame(width: 44, height: 44)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -144,11 +148,23 @@ struct ControlPanel: View {
 
     @ViewBuilder private var primaryAction: some View {
         switch model.locationState {
-        case .preparing, .stopping:
+        case .preparing:
+            VStack(spacing: 4) {
+                HStack(spacing: 8) {
+                    ProgressView().tint(AppTheme.accent)
+                    Text("正在启动定位…").font(.subheadline.weight(.semibold))
+                }
+                Button("取消启动", role: .cancel) { model.stopLocation() }
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .accessibilityIdentifier("console.cancel")
+            }
+            .accessibilityElement(children: .contain)
+
+        case .stopping:
             HStack(spacing: 10) {
                 ProgressView()
                     .tint(.white)
-                Text(model.locationState == .stopping ? "正在停止…" : "正在连接虚拟配件…")
+                Text("正在停止…")
                     .font(.headline)
                     .foregroundStyle(AppTheme.text)
             }
@@ -204,6 +220,11 @@ struct ControlPanel: View {
                     .buttonStyle(QuietActionStyle())
                     .accessibilityIdentifier("console.route")
                 }
+            }
+            if typeSize.isAccessibilitySize && model.targetSelected {
+                Button(action: onFavorite) { Label("收藏当前坐标", systemImage: "heart") }
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .accessibilityIdentifier("console.favorite")
             }
             hint
         }

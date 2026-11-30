@@ -7,6 +7,8 @@ import UIKit
 struct TargetConfigSheet: View {
     @ObservedObject var model: AppModel
     @Environment(\.dismiss) private var dismiss
+    @State private var original: TargetDraft?
+    @State private var applied = false
 
     var body: some View {
         NavigationStack {
@@ -21,7 +23,7 @@ struct TargetConfigSheet: View {
                 } header: {
                     Text("坐标")
                 } footer: {
-                    Text("按 WGS-84 输入。地图点选、搜索结果与收藏会自动从 GCJ-02 换算。")
+                    Text("按 WGS-84 输入。地图点选与搜索结果会自动换算；收藏与手动输入保持 WGS-84。")
                 }
 
                 Section("运动") {
@@ -80,7 +82,9 @@ struct TargetConfigSheet: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("应用") {
-                        model.applyDraft()
+                        guard model.applyDraft() else { return }
+                        model.targetSelected = true
+                        applied = true
                         dismiss()
                     }
                     .accessibilityIdentifier("config.apply")
@@ -88,6 +92,10 @@ struct TargetConfigSheet: View {
             }
         }
         .presentationDetents([.large])
+        .onAppear { if original == nil { original = model.draft } }
+        .onDisappear {
+            if !applied, let original { model.draft = original }
+        }
     }
 
     private func field(_ title: String, text: Binding<String>,

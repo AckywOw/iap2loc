@@ -1,6 +1,7 @@
 import Foundation
 import Combine
 import CoreLocation
+import UIKit
 
 struct SessionSnapshot: Identifiable {
     var id: String
@@ -125,6 +126,7 @@ final class AppModel: ObservableObject {
     private var toastWork: DispatchWorkItem?
     private var homeApplied = false
     private var userMovedTarget = false
+    private var awaitingDeviceLocation = false
     private var cancellables = Set<AnyCancellable>()
 
     deinit {
@@ -199,6 +201,15 @@ final class AppModel: ObservableObject {
             .sink { [weak self] _ in self?.objectWillChange.send() }
             .store(in: &cancellables)
 
+        settings.$keepAlive.dropFirst().sink { [weak self] enabled in
+            guard let self else { return }
+            if enabled && self.accessory.isLocationDesired { self.reporter.start() }
+            if !enabled { self.reporter.stop() }
+        }.store(in: &cancellables)
+        NotificationCenter.default.publisher(for: UIApplication.willTerminateNotification)
+            .sink { [weak self] _ in self?.stopLocation() }
+            .store(in: &cancellables)
+
         // The virtual endpoint never declares a Bluetooth transport, so the reported adapter address
         // is meaningless here: keep it out of the profile and out of iap2loc.json.
         config.useAdapterOverride = false
@@ -235,6 +246,16 @@ final class AppModel: ObservableObject {
     func refresh() {
         target = manager.target.snapshot()
         sessions = manager.list().map(SessionSnapshot.init)
+
+        if awaitingDeviceLocation, let location = reporter.lastLocation {
+            awaitingDeviceLocation = false
+            let point = MapDatum.wgs(fromDevice: location)
+            setPoint(latitude: point.latitude, longitude: point.longitude, name: "当前位置")
+            mapRecenterToken += 1
+        } else if awaitingDeviceLocation, let detail = reporter.detail {
+            awaitingDeviceLocation = false
+            showToast(detail)
+        }
 
         // Start at the phone's own position, the way the Android build does, until the user moves it.
         if !homeApplied, !userMovedTarget, let location = reporter.lastLocation {
@@ -295,11 +316,12 @@ final class AppModel: ObservableObject {
 
     // MARK: - Target
 
-    func applyDraft(quiet: Bool = false) {
+    @discardableResult
+    func applyDraft(quiet: Bool = false) -> Bool {
         guard let latitude = Double(draft.latitude), let longitude = Double(draft.longitude),
               abs(latitude) <= 90, abs(longitude) <= 180 else {
             if !quiet { showToast("经纬度格式不正确") }
-            return
+            return false
         }
 
         var update = TargetUpdate()
@@ -332,6 +354,7 @@ final class AppModel: ObservableObject {
         target = manager.target.snapshot()
         if draft.mode == .point { userMovedTarget = true }
         if !quiet { showToast("已应用修改") }
+        return true
     }
 
     /// A tap on the map: the coordinate is GCJ-02 there, the target has to be WGS-84.
@@ -360,6 +383,7 @@ final class AppModel: ObservableObject {
     /// Clears the target without touching the camera, so the empty state is reachable.
     func clearTarget() {
         accessory.stopLocation()
+        awaitingDeviceLocation = false
         userMovedTarget = true
         targetSelected = false
         targetName = nil
@@ -369,7 +393,9 @@ final class AppModel: ObservableObject {
     /// "Use where I am": the phone's fix is GCJ-02 in China, the target is stored as WGS-84.
     func useDeviceLocation() {
         guard let location = reporter.lastLocation else {
-            showToast("还没有系统定位，请先允许定位权限")
+            awaitingDeviceLocation = true
+            reporter.requestFix()
+            showToast(reporter.detail ?? "正在获取系统定位…")
             return
         }
         let point = MapDatum.wgs(fromDevice: location)

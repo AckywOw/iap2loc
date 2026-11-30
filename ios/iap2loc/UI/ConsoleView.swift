@@ -13,8 +13,6 @@ struct ConsoleView: View {
     @State private var showRoute = false
     @State private var showFavoritePrompt = false
     @State private var favoriteName = ""
-    @State private var showHelp = false
-    @State private var showOnboarding = false
     @State private var panelExpanded = false
     @Environment(\.verticalSizeClass) private var verticalSizeClass
 
@@ -23,32 +21,30 @@ struct ConsoleView: View {
             map
                 .ignoresSafeArea()
 
-            VStack(spacing: 10) {
-                header
-                Spacer(minLength: 0)
-                if verticalSizeClass != .compact {
-                    HStack {
-                        Spacer()
-                        mapButtons
+            GeometryReader { geometry in
+                if verticalSizeClass == .compact {
+                    HStack(alignment: .top, spacing: 16) {
+                        VStack(spacing: 10) {
+                            header
+                            Spacer(minLength: 0)
+                            HStack { Spacer(); mapButtons }
+                        }
+                        panel(maxHeight: geometry.size.height - 12)
+                            .frame(width: min(360, geometry.size.width * 0.47))
                     }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 6)
+                } else {
+                    VStack(spacing: 10) {
+                        header
+                        Spacer(minLength: 0)
+                        HStack { Spacer(); mapButtons }
+                        panel(maxHeight: max(220, geometry.size.height * 0.62))
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 6)
                 }
-                ControlPanel(
-                    model: model,
-                    expanded: $panelExpanded,
-                    onConfig: { showConfig = true },
-                    onRoute: { showRoute = true },
-                    onFavorite: {
-                        favoriteName = ""
-                        showFavoritePrompt = true
-                    },
-                    onClear: {
-                        withAnimation(.easeInOut(duration: 0.2)) { model.clearTarget() }
-                    }
-                )
             }
-            .padding(.horizontal, 12)
-            .padding(.top, 6)
-            .padding(.bottom, 6)
         }
         .background(AppTheme.background)
         .sheet(isPresented: $showSearch) {
@@ -62,13 +58,6 @@ struct ConsoleView: View {
         }
         .sheet(isPresented: $showRoute) {
             RouteSheet(model: model)
-        }
-        .sheet(isPresented: $showHelp) { HelpView() }
-        .sheet(isPresented: $showOnboarding) {
-            OnboardingView(onFinish: {
-                model.settings.onboardingDone = true
-                showOnboarding = false
-            })
         }
         .alert("收藏当前坐标", isPresented: $showFavoritePrompt) {
             TextField("名称", text: $favoriteName)
@@ -86,6 +75,13 @@ struct ConsoleView: View {
         }
     }
 
+    private func panel(maxHeight: CGFloat) -> some View {
+        ControlPanel(model: model, expanded: $panelExpanded, maxHeight: maxHeight,
+                     onConfig: { showConfig = true }, onRoute: { showRoute = true },
+                     onFavorite: { favoriteName = ""; showFavoritePrompt = true },
+                     onClear: { model.clearTarget() })
+    }
+
     // MARK: - Map
 
     /// In path mode the marker is the first vertex, which is what the accessory actually streams.
@@ -97,9 +93,9 @@ struct ConsoleView: View {
     private var map: some View {
         MapPicker(
             target: MapDatum.map(displayedTarget),
-            route: model.route.map { MapDatum.map($0.point) },
+            route: model.targetSelected ? model.route.map { MapDatum.map($0.point) } : [],
             mode: model.draft.mode,
-            showsTarget: model.targetSelected || !model.route.isEmpty,
+            showsTarget: model.targetSelected,
             recenterToken: model.mapRecenterToken,
             onTap: { coordinate in
                 if model.draft.mode == .path {
@@ -201,7 +197,8 @@ struct ConsoleView: View {
                     Spacer(minLength: 0)
                 }
                 .padding(.horizontal, 15)
-                .frame(height: 44)
+                .padding(.vertical, 12)
+                .frame(minHeight: 44)
                 .liquidGlass(in: Capsule())
             }
             .buttonStyle(.plain)
@@ -222,7 +219,7 @@ struct ConsoleView: View {
             Image(systemName: symbol)
                 .font(.system(size: 15, weight: .semibold))
                 .foregroundStyle(AppTheme.text)
-                .frame(width: 40, height: 40)
+                .frame(width: 44, height: 44)
                 .liquidGlass(in: Circle())
         }
         .buttonStyle(.plain)

@@ -27,7 +27,7 @@ struct ConnectionSheet: View {
                 } header: {
                     Text("定位状态")
                 } footer: {
-                    Text("定位状态只表示你是否要求 App 持续上报；配件连接是底层链路，两者独立维护。")
+                    Text("配件连接成功后还需等待系统订阅。只有实际开始发送定位数据才显示「定位中」；系统是否采纳需单独验证。")
                 }
 
                 Section {
