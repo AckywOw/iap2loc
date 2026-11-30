@@ -79,6 +79,7 @@ final class AppModel: ObservableObject {
     @Published var target: TargetState
     @Published var sessions: [SessionSnapshot] = []
     @Published var favorites: [Favorite] = []
+    @Published var showOnboarding = false
     @Published var toast: String?
 
     @Published var endpointAvailable = VirtualAccessory.isAvailable
@@ -98,82 +99,6 @@ final class AppModel: ObservableObject {
     }
 
     var hasRunningSession: Bool { sessions.contains { $0.stage == .streaming || $0.stage == .waitingSubscription } }
-
-    /// The one session the minimal screen talks about. iOS can only publish a single virtual
-    /// connection, so the first entry is the only one.
-    var primarySession: SessionSnapshot? { sessions.first }
-
-    var isConnected: Bool { primarySession?.stage == .streaming }
-
-    /// One line for the status indicator. Kept free of protocol jargon: the point of the minimal
-    /// screen is that registering the accessory is invisible.
-    var connectionTitle: String {
-        guard endpointAvailable else { return "本机不支持" }
-        guard let session = primarySession else { return "正在启动…" }
-        switch session.stage {
-        case .streaming: return "已连接"
-        case .failed: return "未连接"
-        case .stopped: return "已停止"
-        case .waitingSubscription: return "已连接"
-        default: return "正在连接…"
-        }
-    }
-
-    var connectionDetail: String? {
-        guard endpointAvailable else {
-            return VirtualAccessory.loadError ?? "当前系统不支持虚拟配件端点"
-        }
-        guard let session = primarySession else { return nil }
-
-        switch session.stage {
-        case .failed:
-            return session.error ?? "连接中断"
-        case .streaming:
-            if session.authenticationFailed { return "认证未通过：位置可能不会被采纳" }
-            if !session.hasIdentity { return "未导入 MFi 身份：认证不会通过" }
-            return "iPhone 正在使用本配件的位置"
-        case .stopped:
-            return "轻点重新连接"
-        case .waitingSubscription:
-            return "配件已就绪，等待 iPhone 订阅定位"
-        default:
-            return "首次连接约需 2 秒"
-        }
-    }
-
-    /// Registers the accessory at launch and on every foreground: the user should never have to
-    /// press "start". A session that failed (the endpoint was reclaimed while suspended) is rebuilt;
-    /// a running one is left alone.
-    func startIfNeeded() {
-        guard endpointAvailable else { return }
-        if settings.keepAlive {
-            reporter.requestPermission()
-            reporter.start()
-        }
-
-        if let session = primarySession {
-            guard session.stage == .failed || session.stage == .stopped else { return }
-            manager.stopAll()
-        }
-        startSession()
-    }
-
-    /// Tapping the status when it is not green: tear the old endpoint down and build a new one.
-    func retryConnection() {
-        guard endpointAvailable else { return }
-        // Only a dead or stopped session is worth rebuilding: tapping during the two-second
-        // handshake must not throw away the endpoint that is about to come up.
-        if let session = primarySession, session.stage != .failed, session.stage != .stopped {
-            return
-        }
-        if !sessions.isEmpty { manager.stopAll() }
-        startSession()
-    }
-
-    /// The target the user configured, without jitter or path sampling: what the UI should show.
-    var configuredPoint: GeoPoint {
-        GeoPoint(target.latitude, target.longitude)
-    }
 
     /// The target as the accessory streams it.
     var targetPoint: GeoPoint {
@@ -221,24 +146,13 @@ final class AppModel: ObservableObject {
         IdentitySource.provider = identity
         IdentitySource.prime()
 
-        // Pick up where the last run left off: the saved target wins over the built-in default and
-        // over the phone's own position, which would otherwise overwrite it on the first fix.
-        if let saved = settings.rememberedTarget {
-            var update = TargetUpdate()
-            update.latitude = saved.latitude
-            update.longitude = saved.longitude
-            update.altitude = saved.altitude
-            manager.applyTarget(update, rate: nil)
-            target = manager.target.snapshot()
-            userMovedTarget = true
-        }
-
         draft = TargetDraft(from: target, rate: settings.defaultRate)
 
         // The virtual endpoint never declares a Bluetooth transport, so the reported adapter address
         // is meaningless here: keep it out of the profile and out of iap2loc.json.
         config.useAdapterOverride = false
         config.prepareForRun(localAdapter: nil)
+        showOnboarding = !settings.onboardingDone
 
         // Resolve the private client off the main thread: sharedClient opens the XPC connection.
         DispatchQueue.global(qos: .utility).async { VirtualAccessory.warmUp() }
@@ -395,16 +309,11 @@ final class AppModel: ObservableObject {
         manager.applyTarget(update, rate: draft.rate)
         routeDirty = false
 
-        if draft.mode == .point {
-            settings.rememberTarget(GeoPoint(point.latitude, point.longitude, update.altitude))
-        }
-
         target = manager.target.snapshot()
         if draft.mode == .point { userMovedTarget = true }
         if !quiet { showToast("已应用修改") }
     }
 
-    /// Used by the map, favorites and place search: everything applies immediately.
     /// A tap on the map: the coordinate is GCJ-02 there, the target has to be WGS-84.
     func setPoint(fromMap latitude: Double, longitude: Double) {
         let point = MapDatum.wgs(fromMap: latitude, longitude)
@@ -416,6 +325,7 @@ final class AppModel: ObservableObject {
         addRoutePoint(latitude: point.latitude, longitude: point.longitude)
     }
 
+    /// Used by the map, favorites and place search: everything applies immediately.
     func setPoint(latitude: Double, longitude: Double, altitude: Double? = nil) {
         draft.latitude = String(format: "%.6f", latitude)
         draft.longitude = String(format: "%.6f", longitude)
@@ -540,11 +450,11 @@ final class AppModel: ObservableObject {
     }
 
     /// Called after a successful import. A session that started without material cannot
-    /// authenticate, so it is rebuilt here: the silent flow has no "restart" button to find.
+    /// authenticate, so it is rebuilt here instead of waiting for a manual restart.
     func applyImportedIdentity() {
         IdentitySource.prime()
         refreshIdentity()
-        guard let session = primarySession, !session.hasIdentity else { return }
+        guard let session = sessions.first, !session.hasIdentity else { return }
         manager.stopAll()
         startSession()
     }

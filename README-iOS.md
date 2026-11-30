@@ -59,14 +59,14 @@ xcodebuild -project iap2loc.xcodeproj -scheme iap2loc \
 
 ## 使用
 
-主界面只有两样东西：**连接状态**和**修改定位**按钮。虚拟配件在 App 启动和每次回到前台时自动注册，失败会自动重建，不需要手动「启动」。
+1. **导入 MFi 身份**：设置 → MFi 身份 → 导入 `identity.pk8` 与 `certificate.p7b`；也可以把文件放进「文件」App → 我的 iPhone → iap2loc → identity。App 会显示密钥位数、证书主题与有效期，并检查私钥是否与其中一张证书匹配（相当于桌面版的 `inspect-identity`）。
+2. **启动虚拟配件**：控制台 → 「启动虚拟配件」。日志里依次出现 `marker exchanged`、`link ready`、`rx 0x1D00`、`rx 0x1D02`、`rx 0xAA05`、`rx 0xFFFA`，状态变为「推流中」。
+3. **设置坐标**：地图点选、输入经纬度、搜索地点或使用收藏；路径模式在地图上连点成线，长按删除单个点，或导入 GPX。
+4. **让 iPhone 采用它**：按 [README 的切换定位源步骤](README.md#在设备上切换定位源) 操作。控制台顶部会显示 `CLLocationSourceInformation.isProducedByAccessory`，只有它变成「系统当前定位来自本配件」才算真正生效。
 
-1. **导入 MFi 身份**（只需一次）：长按状态 1.2 秒进入「高级」→ 设置 → MFi 身份 → 导入 `identity.pk8` 与 `certificate.p7b`；也可以把文件放进「文件」App → 我的 iPhone → iap2loc → identity。App 会显示密钥位数、证书主题与有效期，并检查私钥是否与其中一张证书匹配。
-2. **等状态变绿**：日志（高级 → 日志）里依次出现 `marker exchanged`、`link ready`、`rx 0x1D00`、`rx 0x1D02`、`rx 0xAA05`、`rx 0xFFFA`，主界面显示「已连接」。
-3. **点「修改定位」**：地图点选或搜索地点，确认后立即生效；经纬度输入框按 WGS-84 填写。上次选的位置会记住，重启 App 后继续用。
-4. **让 iPhone 采用它**：按 [README 的切换定位源步骤](README.md#在设备上切换定位源) 操作。高级 → 控制台顶部会显示 `CLLocationSourceInformation.isProducedByAccessory`，只有它变成「系统当前定位来自本配件」才算真正生效。
+### 新手引导
 
-状态不是绿色时轻点一下会重建端点。路径模式、GPX、收藏、随机化、日志等都在「高级」里，日常使用不需要进入。
+首次启动进入六页引导：欢迎与须知 → 工作原理 → 导入 MFi 身份 → 注册虚拟配件 → iPhone 端切换定位源 → 结果验证。可随时从控制台右上角菜单重新打开。
 
 ### 坐标系
 
