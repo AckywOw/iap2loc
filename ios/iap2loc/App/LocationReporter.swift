@@ -23,7 +23,7 @@ final class LocationReporter: NSObject, ObservableObject, CLLocationManagerDeleg
         super.init()
         manager.delegate = self
         manager.desiredAccuracy = kCLLocationAccuracyBest
-        manager.distanceFilter = 1
+        manager.distanceFilter = kCLDistanceFilterNone
         status = manager.authorizationStatus
     }
 

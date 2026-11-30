@@ -160,7 +160,7 @@ final class AppModel: ObservableObject {
 
     /// Compare target and unmodified system observation in the same WGS-84 coordinate space.
     var distanceToDevice: Double? {
-        guard let fix = reportedLocation else { return nil }
+        guard targetSelected, let fix = reportedLocation else { return nil }
         return Geo.distance(targetPoint, fix.point)
     }
 
@@ -305,7 +305,8 @@ final class AppModel: ObservableObject {
         if connected && !wasConnected { connectionBeganAt = Date() }
         if !connected { connectionBeganAt = nil }
         wasConnected = connected
-        if sessions.contains(where: { $0.authenticationFailed }) { authenticationRejected = true }
+        if case .failed = accessory.location, case .failed = accessory.link,
+           sessions.contains(where: { $0.authenticationFailed }) { authenticationRejected = true }
         statusStore.update(LocationStatusInput(credentialsValid: identity.hasValidCredentials(),
                          authenticationRejected: authenticationRejected, connected: connected,
                          running: locationState == .running, fix: reporter.fix, connectionBeganAt: connectionBeganAt))
