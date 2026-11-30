@@ -11,15 +11,22 @@ struct ReportedLocation: Equatable {
     let simulatedBySoftware: Bool?
 
     init?(_ location: CLLocation, now: Date = Date()) {
-        guard CLLocationCoordinate2DIsValid(location.coordinate),
-              location.horizontalAccuracy.isFinite, location.horizontalAccuracy >= 0,
-              location.timestamp.timeIntervalSince(now) <= 5 else { return nil }
-        latitude = location.coordinate.latitude
-        longitude = location.coordinate.longitude
-        accuracy = location.horizontalAccuracy
-        timestamp = location.timestamp
-        producedByAccessory = location.sourceInformation?.isProducedByAccessory
-        simulatedBySoftware = location.sourceInformation?.isSimulatedBySoftware
+        self.init(coordinate: location.coordinate, accuracy: location.horizontalAccuracy,
+                  timestamp: location.timestamp,
+                  producedByAccessory: location.sourceInformation?.isProducedByAccessory,
+                  simulatedBySoftware: location.sourceInformation?.isSimulatedBySoftware, now: now)
+    }
+
+    init?(coordinate: CLLocationCoordinate2D, accuracy: Double, timestamp: Date,
+          producedByAccessory: Bool?, simulatedBySoftware: Bool? = nil, now: Date = Date()) {
+        guard CLLocationCoordinate2DIsValid(coordinate), accuracy.isFinite, accuracy >= 0,
+              timestamp.timeIntervalSince(now) <= 5 else { return nil }
+        latitude = coordinate.latitude
+        longitude = coordinate.longitude
+        self.accuracy = accuracy
+        self.timestamp = timestamp
+        self.producedByAccessory = producedByAccessory
+        self.simulatedBySoftware = simulatedBySoftware
     }
 
     var coordinate: CLLocationCoordinate2D { CLLocationCoordinate2D(latitude: latitude, longitude: longitude) }

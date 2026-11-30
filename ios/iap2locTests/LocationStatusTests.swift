@@ -5,11 +5,11 @@ import CoreLocation
 final class LocationStatusTests: XCTestCase {
     private let now = Date(timeIntervalSince1970: 1_800_000_000)
     private func fix(accessory: Bool = true, age: TimeInterval = 0, accuracy: Double = 5) -> ReportedLocation {
-        let location = CLLocation(coordinate: CLLocationCoordinate2D(latitude: 31.2304, longitude: 121.4737),
-            altitude: 3, horizontalAccuracy: accuracy, verticalAccuracy: 1, course: 0, courseAccuracy: 1,
-            speed: 0, speedAccuracy: 1, timestamp: now.addingTimeInterval(-age),
-            sourceInfo: CLLocationSourceInformation(softwareSimulationState: false, andExternalAccessoryState: accessory))
-        return ReportedLocation(location, now: now)!
+        // Decision fixtures are plain observations, never injected into the running app.
+        ReportedLocation(coordinate: CLLocationCoordinate2D(latitude: 31.2304, longitude: 121.4737),
+                         accuracy: accuracy, timestamp: now.addingTimeInterval(-age),
+                         producedByAccessory: accessory, simulatedBySoftware: false, now: now)!
+
     }
     private func input(fix: ReportedLocation? = nil) -> LocationStatusInput {
         LocationStatusInput(credentialsValid: true, authenticationRejected: false,
@@ -43,6 +43,7 @@ final class LocationStatusTests: XCTestCase {
     func testLiveActivityUsesIdenticalStatusAndExpiresSuspendedConfirmation() throws {
         let snapshot = input(fix: fix()).resolve(at: now)
         let decoded = try JSONDecoder().decode(LocationStatusSnapshot.self, from: JSONEncoder().encode(snapshot))
+        XCTAssertEqual(snapshot.status, .effective)
         XCTAssertEqual(decoded.status(at: now), snapshot.status)
         XCTAssertEqual(decoded.status(at: now.addingTimeInterval(30)), .ineffective)
         XCTAssertEqual(decoded.status(at: now, stale: true), .ineffective)
@@ -50,6 +51,20 @@ final class LocationStatusTests: XCTestCase {
             let ended = LocationStatusSnapshot(status: state, observedAt: now, validUntil: nil)
             XCTAssertEqual(ended.status(at: now, stale: true), state)
         }
+    }
+    func testSourceMetadataAdapterCopiesOnlyWhatCoreLocationActuallyReturns() throws {
+        let requested = CLLocationSourceInformation(softwareSimulationState: false, andExternalAccessoryState: true)
+        let location = CLLocation(coordinate: CLLocationCoordinate2D(latitude: 31.2304, longitude: 121.4737),
+            altitude: 3, horizontalAccuracy: 5, verticalAccuracy: 1, course: 0, courseAccuracy: 1,
+            speed: 0, speedAccuracy: 1, timestamp: now, sourceInfo: requested)
+        let observation = try XCTUnwrap(ReportedLocation(location, now: now))
+        print("Source metadata requested=\(requested.isProducedByAccessory), CLLocation=\(String(describing: location.sourceInformation?.isProducedByAccessory))")
+        XCTAssertEqual(observation.producedByAccessory, location.sourceInformation?.isProducedByAccessory)
+        XCTAssertEqual(observation.simulatedBySoftware, location.sourceInformation?.isSimulatedBySoftware)
+        XCTAssertEqual(observation.timestamp, location.timestamp)
+        XCTAssertEqual(observation.accuracy, location.horizontalAccuracy)
+        XCTAssertEqual(observation.coordinate.latitude, location.coordinate.latitude)
+        XCTAssertEqual(observation.coordinate.longitude, location.coordinate.longitude)
     }
     func testReportedLocationKeepsRawCoordinatesAndIndependentAccuracyLimits() {
         let observation = fix(accuracy: 250)

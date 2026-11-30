@@ -135,6 +135,7 @@ jobs:
             CODE_SIGNING_ALLOWED=NO test 2>&1 | tee "$RUNNER_TEMP/test.log"
 
       - name: UI tests on iOS 26 Liquid Glass
+        if: ${{ !cancelled() && (steps.units.outcome == 'success' || steps.units.outcome == 'failure') }}
         working-directory: ios
         run: |
           set -o pipefail
@@ -146,7 +147,7 @@ jobs:
             CODE_SIGNING_ALLOWED=NO test 2>&1 | tee "$RUNNER_TEMP/glass-test.log"
 
       - name: UI tests on compact legacy iPhone
-        if: ${{ !cancelled() && steps.units.outcome == 'success' }}
+        if: ${{ !cancelled() && (steps.units.outcome == 'success' || steps.units.outcome == 'failure') }}
         working-directory: ios
         run: |
           set -o pipefail

@@ -224,6 +224,14 @@ final class AppModel: ObservableObject {
             self.objectWillChange.send()
         }.store(in: &cancellables)
 
+        settings.$liveActivities.dropFirst().receive(on: RunLoop.main).sink { [weak self] enabled in
+            guard let self else { return }
+            if enabled {
+                self.liveActivity.begin(self.statusStore.snapshot, desired: self.accessory.isLocationDesired,
+                                        enabled: enabled, foreground: self.sceneActive)
+            }
+        }.store(in: &cancellables)
+
         settings.$keepAlive.dropFirst().sink { [weak self] enabled in
             guard let self else { return }
             if enabled && self.accessory.isLocationDesired { self.reporter.start() }
