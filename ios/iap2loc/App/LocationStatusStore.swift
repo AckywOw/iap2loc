@@ -13,7 +13,7 @@ struct LocationStatusInput {
         let status: LocationStatus
         if !credentialsValid || authenticationRejected { status = .unauthenticated }
         else if !connected { status = .stopped }
-        else if running, let fix, fix.producedByAccessory == true, fix.isReliable(at: now),
+        else if running, let fix, fix.producedByAccessory == true, fix.isFresh(at: now),
                 let connectionBeganAt, fix.timestamp >= connectionBeganAt { status = .effective }
         else { status = .ineffective }
         return LocationStatusSnapshot(status: status, observedAt: fix?.timestamp ?? now,

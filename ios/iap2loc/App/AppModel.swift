@@ -172,7 +172,7 @@ final class AppModel: ObservableObject {
         return fix
     }
     var verificationText: String {
-        guard let fix = reporter.fix, fix.isReliable(at: Date()) else { return "等待有效系统定位" }
+        guard let fix = reporter.fix, fix.isFresh(at: Date()) else { return "等待有效系统定位" }
         return fix.producedByAccessory == true ? "系统定位来自配件" : "系统定位来源不是配件"
     }
 

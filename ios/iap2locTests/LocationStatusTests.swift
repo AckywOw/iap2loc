@@ -35,8 +35,8 @@ final class LocationStatusTests: XCTestCase {
         value.authenticationRejected = true
         XCTAssertEqual(value.resolve(at: now).status, .unauthenticated)
     }
-    func testStaleImpreciseAndPreviousSessionFixesCannotProveAdoption() {
-        for observation in [fix(age: 31), fix(accuracy: 101), fix(age: 11)] {
+    func testStaleAndPreviousSessionFixesCannotProveAdoption() {
+        for observation in [fix(age: 31), fix(age: 11)] {
             XCTAssertEqual(input(fix: observation).resolve(at: now).status, .ineffective)
         }
     }
@@ -71,7 +71,8 @@ final class LocationStatusTests: XCTestCase {
         XCTAssertEqual(observation.latitude, 31.2304)
         XCTAssertEqual(observation.longitude, 121.4737)
         XCTAssertTrue(observation.isVisible(at: now))
-        XCTAssertFalse(observation.isReliable(at: now))
+        XCTAssertEqual(input(fix: observation).resolve(at: now).status, .effective,
+                       "accuracy is independent of the confirmed system source")
         XCTAssertFalse(fix(accuracy: 501).isVisible(at: now))
         XCTAssertFalse(fix(age: 30).isVisible(at: now))
         let invalid = CLLocation(coordinate: CLLocationCoordinate2D(latitude: 91, longitude: 0),

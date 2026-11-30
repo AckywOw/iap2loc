@@ -34,5 +34,4 @@ struct ReportedLocation: Equatable {
     var expiresAt: Date { timestamp.addingTimeInterval(Self.lifetime) }
     func isFresh(at now: Date) -> Bool { timestamp.timeIntervalSince(now) <= 5 && now < expiresAt }
     func isVisible(at now: Date) -> Bool { isFresh(at: now) && accuracy <= 500 }
-    func isReliable(at now: Date) -> Bool { isFresh(at: now) && accuracy <= 100 }
 }

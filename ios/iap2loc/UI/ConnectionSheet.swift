@@ -24,6 +24,16 @@ struct ConnectionSheet: View {
                             .foregroundStyle(AppTheme.secondary)
                             .multilineTextAlignment(.trailing)
                     }
+                    if let fix = model.reporter.fix {
+                        LabeledContent("最近定位精度", value: String(format: "±%.0f m", fix.accuracy))
+                        if !fix.isFresh(at: Date()) {
+                            Text("系统定位已过期，等待新数据。")
+                                .font(.caption).foregroundStyle(AppTheme.secondary)
+                        } else if !fix.isVisible(at: Date()) {
+                            Text("定位精度不足，系统位置暂不显示在地图上。")
+                                .font(.caption).foregroundStyle(AppTheme.secondary)
+                        }
+                    }
                     if let distance = model.distanceToDevice {
                         LabeledContent("系统定位距目标", value: distance.distanceText)
                     }

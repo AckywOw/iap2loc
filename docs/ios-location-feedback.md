@@ -2,9 +2,9 @@
 
 ## Status source
 
-The console, details and Live Activity consume LocationStatusStore's snapshot. Four states are derived from actual credential inspection, coordinator connection/running state and CLLocation.sourceInformation.isProducedByAccessory. A connected endpoint alone never proves adoption. A system fix must be newer than the current connection, no more than 30 seconds old and have horizontal accuracy within 100 metres to confirm adoption. Missing, invalid or rejected credentials show 未认证. A disconnected or stopped accessory shows 未启动; a connected accessory without valid adoption feedback shows 未生效.
+The console, details and Live Activity consume LocationStatusStore's snapshot. Four states are derived from actual credential inspection, coordinator connection/running state and CLLocation.sourceInformation.isProducedByAccessory. A connected endpoint alone never proves adoption. A system fix must be newer than the current connection, no more than 30 seconds old and carry the accessory source flag to confirm adoption. Missing, invalid or rejected credentials show 未认证. A disconnected or stopped accessory shows 未启动; a connected accessory without valid adoption feedback shows 未生效.
 
-The separate ReportedLocation value preserves the raw coordinate, timestamp, horizontal accuracy and source flags. The map draws fresh fixes with accuracy within 500 metres and a matching accuracy circle. Less accurate, expired or invalid fixes are hidden. A target change cannot change this value; target and reported annotations coexist, including at identical coordinates. When close on screen, the target reticle opens its centre to keep the system dot visible without moving either coordinate.
+The separate ReportedLocation value preserves the raw coordinate, timestamp, horizontal accuracy and source flags. The map draws fresh fixes with accuracy within 500 metres and a matching accuracy circle. Less accurate, expired or invalid fixes are hidden on the map; accuracy does not change the source flag or negate confirmed system adoption. A target change cannot change this value; target and reported annotations coexist, including at identical coordinates. When close on screen, the target reticle opens its centre to keep the system dot visible without moving either coordinate.
 
 ## Native coordinate boundary
 
