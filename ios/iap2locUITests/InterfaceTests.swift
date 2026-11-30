@@ -112,9 +112,17 @@ final class InterfaceTests: XCTestCase {
         let verbose = app.switches["详细协议日志"]
         XCTAssertTrue(verbose.waitForExistence(timeout: 5))
         let before = verbose.value as? String
-        verbose.tap()
-        XCTAssertNotEqual(verbose.value as? String, before)
-        verbose.tap()
+        // A Form toggle's AX frame includes its label. Tap the actual trailing switch control.
+        verbose.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+        let changed = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            (verbose.value as? String) != before
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [changed], timeout: 5), .completed)
+        verbose.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+        let restored = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            (verbose.value as? String) == before
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [restored], timeout: 5), .completed)
         capture("08-runtime")
     }
 

@@ -35,13 +35,13 @@ struct SettingsView: View {
 
                     SectionCard(title: "身份与认证") {
                         NavigationLink {
-                            Form { identitySection }.settingsCanvas().navigationTitle("配件身份")
+                            SettingsDetailForm(model: model) { identitySection }.navigationTitle("配件身份")
                         } label: {
                             SettingsLinkLabel(title: "配件身份", detail: "\(model.profile.name) · 序列号与轮换策略", symbol: "cpu")
                         }
                         .accessibilityIdentifier("settings.identity")
                         NavigationLink {
-                            Form { mfiSection; identityRemovalSection }.settingsCanvas().navigationTitle("MFi 身份")
+                            SettingsDetailForm(model: model) { mfiSection; identityRemovalSection }.navigationTitle("MFi 身份")
                         } label: {
                             SettingsLinkLabel(title: "MFi 身份", detail: "私钥、证书与匹配检查", symbol: "checkmark.shield",
                                               status: mfiStatus, statusColor: mfiColor)
@@ -50,7 +50,7 @@ struct SettingsView: View {
                     }
                     SectionCard(title: "设备与运行") {
                         NavigationLink {
-                            Form { endpointSection }.settingsCanvas().navigationTitle("虚拟配件端点")
+                            SettingsDetailForm(model: model) { endpointSection }.navigationTitle("虚拟配件端点")
                         } label: {
                             SettingsLinkLabel(title: "虚拟配件端点", detail: "接口校验、探测与诊断", symbol: "cable.connector",
                                               status: model.endpointAvailable ? "可用" : "不可用",
@@ -58,7 +58,7 @@ struct SettingsView: View {
                         }
                         .accessibilityIdentifier("settings.endpoint")
                         NavigationLink {
-                            Form { runtimeSection }.settingsCanvas().navigationTitle("运行偏好")
+                            SettingsDetailForm(model: model) { runtimeSection }.navigationTitle("运行偏好")
                         } label: {
                             SettingsLinkLabel(title: "运行偏好", detail: "后台保活、日志与默认周期", symbol: "slider.horizontal.3")
                         }
@@ -66,7 +66,7 @@ struct SettingsView: View {
                     }
                     supportSection
                     NavigationLink {
-                        Form { aboutSection }.settingsCanvas().navigationTitle("关于 iap2loc")
+                        SettingsDetailForm(model: model) { aboutSection }.navigationTitle("关于 iap2loc")
                     } label: {
                         SettingsLinkLabel(title: "关于 iap2loc", detail: AppModel.version, symbol: "info.circle")
                     }
@@ -378,6 +378,26 @@ struct SettingsView: View {
             Text("关于")
         }
         .listRowBackground(AppTheme.surface)
+    }
+}
+
+/// Navigation destinations must observe the nested stores themselves: AppModel owns them as `let`
+/// references, so a settings or identity publication does not propagate through its publisher.
+private struct SettingsDetailForm<Content: View>: View {
+    @ObservedObject private var model: AppModel
+    @ObservedObject private var settings: AppSettings
+    @ObservedObject private var identity: IdentityStore
+    private let content: () -> Content
+
+    init(model: AppModel, @ViewBuilder content: @escaping () -> Content) {
+        self.model = model
+        self.settings = model.settings
+        self.identity = model.identity
+        self.content = content
+    }
+
+    var body: some View {
+        Form { content() }.settingsCanvas()
     }
 }
 
