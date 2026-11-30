@@ -64,11 +64,21 @@ final class InterfaceTests: XCTestCase {
 
     private func revealPanelAction(_ element: XCUIElement) {
         expandPanel()
-        for _ in 0..<5 {
-            if element.isHittable { return }
-            app.scrollViews["console.panel.details"].swipeUp()
+        let details = app.scrollViews["console.panel.details"]
+        XCTAssertTrue(details.waitForExistence(timeout: 5))
+        func isVisible() -> Bool {
+            guard element.exists else { return false }
+            let frame = element.frame
+            let viewport = details.frame.intersection(app.windows.firstMatch.frame)
+            // XCUITest can throw while resolving an offscreen SwiftUI control's
+            // activation point. Check geometry before asking it to synthesize a tap.
+            return !frame.isEmpty && !frame.isNull && !frame.isInfinite && viewport.contains(frame)
         }
-        XCTAssertTrue(element.isHittable)
+        for _ in 0..<5 {
+            if isVisible() { return }
+            details.swipeUp()
+        }
+        XCTAssertTrue(isVisible(), "panel action must be fully visible before opening its sheet")
     }
 
     /// Taps a control that must present a sheet. A loaded runner occasionally swallows the first
