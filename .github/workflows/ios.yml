@@ -146,6 +146,15 @@ jobs:
             -test-timeouts-enabled YES -default-test-execution-time-allowance 300 \
             CODE_SIGNING_ALLOWED=NO test 2>&1 | tee "$RUNNER_TEMP/glass-test.log"
 
+      - name: Upload intermediate glass test diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: iap2loc-ios-glass-test-log
+          path: ${{ runner.temp }}/glass-test.log
+          if-no-files-found: ignore
+          retention-days: 7
+
       - name: UI tests on compact legacy iPhone
         if: ${{ !cancelled() && (steps.units.outcome == 'success' || steps.units.outcome == 'failure') }}
         working-directory: ios

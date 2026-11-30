@@ -31,7 +31,7 @@ struct ConsoleView: View {
                         VStack(spacing: 10) {
                             header
                             Spacer(minLength: 0)
-                            HStack { Spacer(); mapButtons }
+                            HStack(alignment: .bottom) { mapLegend; Spacer(minLength: 8); mapButtons }
                         }
                         panel(maxHeight: geometry.size.height - 12)
                             .frame(width: min(360, geometry.size.width * 0.47))
@@ -42,8 +42,8 @@ struct ConsoleView: View {
                     VStack(spacing: 10) {
                         header
                         Spacer(minLength: 0)
-                        HStack { Spacer(); mapButtons }
-                        panel(maxHeight: max(220, min(geometry.size.height * 0.72, geometry.size.height - 170)))
+                        HStack(alignment: .bottom) { mapLegend; Spacer(minLength: 8); mapButtons }
+                        panel(maxHeight: max(220, min(geometry.size.height * 0.62, geometry.size.height - 280)))
                     }
                     .padding(.horizontal, 12)
                     .padding(.vertical, 6)
@@ -151,14 +151,6 @@ struct ConsoleView: View {
                     circleButton("gearshape", label: "设置", identifier: "console.settings") { tab = 2 }
                 }
                 searchBar
-                HStack(spacing: 12) {
-                    Label("目标", systemImage: "scope").foregroundStyle(AppTheme.accent)
-                    Label("系统定位", systemImage: "circle.inset.filled").foregroundStyle(Color.blue)
-                }
-                .font(.caption2.weight(.medium))
-                .padding(.horizontal, 10).padding(.vertical, 6)
-                .liquidGlass(in: Capsule())
-                .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
         .mapChromeRegion()
@@ -255,6 +247,17 @@ struct ConsoleView: View {
     }
 
     // MARK: - Map controls
+
+    private var mapLegend: some View {
+        HStack(spacing: 12) {
+            Label("目标", systemImage: "scope").foregroundStyle(AppTheme.accent)
+            Label("系统定位", systemImage: "circle.inset.filled").foregroundStyle(Color.blue)
+        }
+        .font(.caption2.weight(.medium))
+        .padding(.horizontal, 10).padding(.vertical, 7)
+        .liquidGlass(in: Capsule())
+        .mapChromeRegion()
+    }
 
     private var mapButtons: some View {
         GlassGroup {

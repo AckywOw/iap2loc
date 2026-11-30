@@ -224,12 +224,12 @@ final class InterfaceTests: XCTestCase {
         let handle = app.buttons["console.panel.toggle"]
         let initialY = handle.frame.midY
         let origin = handle.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-        origin.press(forDuration: 0.15, thenDragTo: origin.withOffset(CGVector(dx: 0, dy: -320)))
+        origin.press(forDuration: 0.15, thenDragTo: origin.withOffset(CGVector(dx: 0, dy: -min(320, initialY - 100))))
         XCTAssertEqual(handle.label, "收起控制面板")
         XCTAssertLessThan(handle.frame.midY, initialY)
         capture("20-panel-drag-expanded")
         let expanded = handle.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-        expanded.press(forDuration: 0.15, thenDragTo: expanded.withOffset(CGVector(dx: 0, dy: 360)))
+        expanded.press(forDuration: 0.15, thenDragTo: expanded.withOffset(CGVector(dx: 0, dy: min(360, app.windows.firstMatch.frame.maxY - handle.frame.midY - 60))))
         XCTAssertEqual(handle.label, "展开控制面板")
 
         app.tabBars.buttons["设置"].tap()
