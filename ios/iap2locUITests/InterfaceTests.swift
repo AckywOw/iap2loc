@@ -14,9 +14,8 @@ final class InterfaceTests: XCTestCase {
 
     private func launch(accessibilitySize: Bool = false, extra: [String] = []) {
         app.launchArguments += extra
-        if accessibilitySize {
-            app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
-        }
+        app.launchArguments += ["-UIPreferredContentSizeCategoryName",
+                                accessibilitySize ? "UICTContentSizeCategoryAccessibilityXXXL" : "UICTContentSizeCategoryL"]
         app.launch()
         XCTAssertTrue(app.buttons["console.status"].waitForExistence(timeout: 20),
                       "the console did not appear")
@@ -35,11 +34,26 @@ final class InterfaceTests: XCTestCase {
     }
 
     private func reveal(_ element: XCUIElement) {
-        for _ in 0..<8 {
-            if element.exists && element.isHittable { return }
-            app.swipeUp()
+        let above = element.exists && !element.frame.isEmpty &&
+            element.frame.midY < app.windows.firstMatch.frame.midY
+        for down in [above, !above] {
+            for _ in 0..<8 {
+                if element.exists && element.isHittable { return }
+                if down { app.swipeDown() } else { app.swipeUp() }
+            }
         }
         XCTAssertTrue(element.isHittable)
+    }
+
+    private func openAppearance() {
+        app.tabBars.buttons["设置"].tap()
+        // Native scene restoration may reopen the previous destination after a relaunch.
+        if !app.buttons["appearance.light"].isHittable {
+            let link = app.buttons["settings.appearance"]
+            reveal(link)
+            link.tap()
+        }
+        XCTAssertTrue(app.buttons["appearance.light"].waitForExistence(timeout: 5))
     }
 
     private func expandPanel() {
@@ -237,10 +251,7 @@ final class InterfaceTests: XCTestCase {
 
     func testAppearancePersistence() {
         launch()
-        app.tabBars.buttons["设置"].tap()
-        let appearance = app.buttons["settings.appearance"]
-        reveal(appearance)
-        appearance.tap()
+        openAppearance()
         app.buttons["appearance.light"].tap()
         XCTAssertEqual(app.buttons["appearance.light"].value as? String, "已选择")
         capture("21-appearance-light")
@@ -250,9 +261,7 @@ final class InterfaceTests: XCTestCase {
         capture("23-logs-light")
         app.terminate()
         app.launch()
-        app.tabBars.buttons["设置"].tap()
-        reveal(appearance)
-        appearance.tap()
+        openAppearance()
         XCTAssertEqual(app.buttons["appearance.light"].value as? String, "已选择")
         app.buttons["appearance.dark"].tap()
         app.tabBars.buttons["控制台"].tap()
@@ -282,6 +291,7 @@ final class InterfaceTests: XCTestCase {
 
         app.terminate()
         app.launchArguments.removeLast(2)
+        app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryL"]
         app.launch()
         XCUIDevice.shared.orientation = .landscapeLeft
         XCTAssertTrue(app.buttons["console.start"].waitForExistence(timeout: 10))

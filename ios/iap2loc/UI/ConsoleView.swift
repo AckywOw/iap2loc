@@ -16,6 +16,7 @@ struct ConsoleView: View {
     @State private var panelExpanded = false
     @State private var mapViewport: CGRect?
     @State private var mapChromeRegions: [CGRect] = []
+    @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -39,7 +40,7 @@ struct ConsoleView: View {
                     .padding(.horizontal, 12)
                     .padding(.vertical, 6)
                 } else {
-                    VStack(spacing: 10) {
+                    VStack(spacing: typeSize.isAccessibilitySize ? 4 : 10) {
                         header
                         Spacer(minLength: 0)
                         HStack(alignment: .bottom) { mapLegend; Spacer(minLength: 8); mapButtons }
@@ -254,6 +255,7 @@ struct ConsoleView: View {
             Label("系统定位", systemImage: "circle.inset.filled").foregroundStyle(Color.blue)
         }
         .font(.caption2.weight(.medium))
+        .lineLimit(1)
         .padding(.horizontal, 10).padding(.vertical, 7)
         .liquidGlass(in: Capsule())
         .mapChromeRegion()
