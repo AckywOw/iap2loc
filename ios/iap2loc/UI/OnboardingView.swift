@@ -131,24 +131,23 @@ struct OnboardingView: View {
     }
 
     private var endpointPage: some View {
-        pageScaffold(title: "注册虚拟配件", subtitle: "端点创建后会做一次探测：发 FF 55 02 00 EE 10，等系统原样回显。") {
-            VStack(alignment: .leading, spacing: 10) {
-                if model.sessions.isEmpty {
-                    Button {
-                        model.startSession()
-                    } label: {
-                        Label("启动虚拟配件", systemImage: "plus.circle.fill")
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .disabled(!model.endpointAvailable)
-                } else {
-                    ForEach(model.sessions) { session in
-                        HStack {
-                            StageBadge(stage: session.stage)
-                            Text(session.label).font(.subheadline)
-                            Spacer()
-                            Text("已发送 \(session.sent)").font(.caption2).foregroundStyle(.secondary)
-                        }
+        pageScaffold(title: "配件自动连接", subtitle: "启动定位时，虚拟配件的注册、发布与连接由后台管理层完成；控制台不再提供手动注册按钮。") {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(spacing: 8) {
+                    StatusDot(ok: model.accessoryState.isReady)
+                    Text(model.accessoryState.title)
+                        .font(.subheadline)
+                    Spacer()
+                    StatusPill(text: model.endpointAvailable ? "端点可用" : "端点不可用",
+                               color: model.endpointAvailable ? AppTheme.success : AppTheme.error)
+                }
+
+                if let session = model.sessions.first {
+                    HStack {
+                        StageBadge(stage: session.stage)
+                        Text(session.label).font(.subheadline)
+                        Spacer()
+                        Text("已发送 \(session.sent)").font(.caption2).foregroundStyle(.secondary)
                     }
                 }
 
@@ -158,7 +157,7 @@ struct OnboardingView: View {
                         .foregroundStyle(.red)
                 }
 
-                HintText("如果提示「端点未就绪」，说明端点没被系统接上：先到设置的「端点诊断」看六个选择器是否都 OK，再核对连接/传输/协议三个枚举值。")
+                HintText("连接失败会自动重试三次；仍失败时，点控制台左上角的状态胶囊可以重试或查看端点诊断。")
             }
         }
     }

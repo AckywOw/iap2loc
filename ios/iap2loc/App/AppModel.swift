@@ -72,6 +72,8 @@ final class AppModel: ObservableObject {
     let config: AppConfig
     let manager: SessionManager
     let reporter: LocationReporter
+    /// Owns the virtual accessory lifecycle. The UI only ever asks it to start or stop a location.
+    let accessory: AccessoryCoordinator
 
     @Published var draft = TargetDraft()
     @Published var route: [RouteVertex] = []
@@ -81,6 +83,13 @@ final class AppModel: ObservableObject {
     @Published var favorites: [Favorite] = []
     @Published var showOnboarding = false
     @Published var toast: String?
+
+    /// The place name shown in the control panel; nil means "use the coordinates".
+    @Published var targetName: String?
+    /// False after "clear target": the map keeps its position but nothing is streamed.
+    @Published var targetSelected = true
+    /// Bumped when the camera should go back to the target (home fix, search, favorites, button).
+    @Published var mapRecenterToken = 0
 
     @Published var endpointAvailable = VirtualAccessory.isAvailable
     @Published var endpointDiagnostics = VirtualAccessory.diagnostics
@@ -93,12 +102,29 @@ final class AppModel: ObservableObject {
     private var toastWork: DispatchWorkItem?
     private var homeApplied = false
     private var userMovedTarget = false
+    private var cancellables = Set<AnyCancellable>()
+    #if DEBUG
+    /// Set only by UI tests that need to render the running layout without an endpoint.
+    private var previewLocation: LocationRunState?
+    #endif
 
     deinit {
         refreshTimer?.invalidate()
     }
 
-    var hasRunningSession: Bool { sessions.contains { $0.stage == .streaming || $0.stage == .waitingSubscription } }
+    var hasRunningSession: Bool { locationState == .running }
+
+    /// The location state the console shows. Kept separate from the accessory state on purpose.
+    var locationState: LocationRunState {
+        #if DEBUG
+        if let previewLocation { return previewLocation }
+        #endif
+        return accessory.location
+    }
+
+    var accessoryState: AccessoryLinkState { accessory.link }
+
+    var accessoryDiagnostic: String? { accessory.diagnostic }
 
     /// The target as the accessory streams it.
     var targetPoint: GeoPoint {
@@ -140,6 +166,10 @@ final class AppModel: ObservableObject {
         self.identity = identity
         self.manager = SessionManager(latitude: 31.2304, longitude: 121.4737, config: config)
         self.reporter = LocationReporter()
+        self.accessory = AccessoryCoordinator(manager: manager,
+                                              settings: settings,
+                                              reporter: reporter,
+                                              profile: { config.effectiveProfile })
         self.target = manager.target.snapshot()
         self.favorites = config.favoritesSnapshot
 
@@ -148,11 +178,24 @@ final class AppModel: ObservableObject {
 
         draft = TargetDraft(from: target, rate: settings.defaultRate)
 
+        // The console shows the location state; the coordinator publishes the accessory state, so
+        // forward its changes instead of polling it into a second copy.
+        accessory.objectWillChange
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in self?.objectWillChange.send() }
+            .store(in: &cancellables)
+
         // The virtual endpoint never declares a Bluetooth transport, so the reported adapter address
         // is meaningless here: keep it out of the profile and out of iap2loc.json.
         config.useAdapterOverride = false
         config.prepareForRun(localAdapter: nil)
         showOnboarding = !settings.onboardingDone
+
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("-uiPreviewRunning") {
+            previewLocation = .running
+        }
+        #endif
 
         // Resolve the private client off the main thread: sharedClient opens the XPC connection.
         DispatchQueue.global(qos: .utility).async { VirtualAccessory.warmUp() }
@@ -206,56 +249,37 @@ final class AppModel: ObservableObject {
             draft.latitude = String(format: "%.6f", home.latitude)
             draft.longitude = String(format: "%.6f", home.longitude)
             applyDraft(quiet: true)
+            targetName = "当前位置"
+            targetSelected = true
+            mapRecenterToken += 1
         }
+
+        accessory.refresh(snapshots: sessions)
     }
 
-    // MARK: - Sessions
+    // MARK: - Location lifecycle
 
-    func startSession() {
-        guard endpointAvailable else {
-            showToast("虚拟配件端点不可用：\(VirtualAccessory.loadError ?? "当前系统不支持")")
+    func startLocation() {
+        guard targetSelected else {
+            showToast("请先在地图上选择目标位置")
             return
         }
-
-        let options = settings.virtualAccessoryOptions
-        // iOS only has the virtual endpoint, so the identification always declares the USB
-        // component: iOS rejects 0x1D01 when neither 16 nor 17 is present.
-        let profile = config.effectiveProfile
-
-        // Two published connections in one process kick each other off the iAP2 engine
-        // (ios-iap2-virtual-endpoint.md §13.1(5)), and both would drive the same system location,
-        // so starting a session replaces the running one instead of adding a second endpoint.
-        if !sessions.isEmpty {
-            manager.stopAll()
-        }
-
-        let request = RunRequest(
-            label: "虚拟配件 1",
-            rate: draft.rate,
-            identityDirectory: nil,
-            transportComponent: .usb,
-            profile: profile,
-            makeTransport: {
-                try VirtualAccessory.makeTransport(options: options)
-            }
-        )
-
-        manager.add(request)
-        if settings.keepAlive { reporter.start() }
-        showToast("正在创建虚拟配件端点…")
+        accessory.startLocation(rate: draft.rate)
         refreshLater()
     }
 
-    func stopSession(_ id: String) {
-        manager.remove(id)
-        if sessions.count <= 1 { reporter.stop() }
+    func stopLocation() {
+        accessory.stopLocation()
         refreshLater()
     }
 
-    func stopAll() {
-        manager.stopAll()
-        reporter.stop()
+    func retryAccessory() {
+        accessory.retryNow()
         refreshLater()
+    }
+
+    func resumeIfNeeded() {
+        accessory.resumeIfNeeded()
     }
 
     private func refreshLater() {
@@ -326,13 +350,37 @@ final class AppModel: ObservableObject {
     }
 
     /// Used by the map, favorites and place search: everything applies immediately.
-    func setPoint(latitude: Double, longitude: Double, altitude: Double? = nil) {
+    func setPoint(latitude: Double, longitude: Double, altitude: Double? = nil, name: String? = nil) {
         draft.latitude = String(format: "%.6f", latitude)
         draft.longitude = String(format: "%.6f", longitude)
         if let altitude { draft.altitude = String(format: "%.1f", altitude) }
         draft.mode = .point
         userMovedTarget = true
+        targetName = name
+        targetSelected = true
         applyDraft(quiet: true)
+    }
+
+    /// Clears the target without touching the camera, so the empty state is reachable.
+    func clearTarget() {
+        targetSelected = false
+        targetName = nil
+        Log.info("已清除目标位置")
+    }
+
+    /// "Use where I am": the phone's fix is GCJ-02 in China, the target is stored as WGS-84.
+    func useDeviceLocation() {
+        guard let location = reporter.lastLocation else {
+            showToast("还没有系统定位，请先允许定位权限")
+            return
+        }
+        let point = MapDatum.wgs(fromDevice: location)
+        setPoint(latitude: point.latitude, longitude: point.longitude, name: "当前位置")
+        mapRecenterToken += 1
+    }
+
+    func recenterOnTarget() {
+        mapRecenterToken += 1
     }
 
     func setMode(_ mode: TargetMode) {
@@ -352,6 +400,7 @@ final class AppModel: ObservableObject {
         routeDirty = true
         draft.mode = .path
         userMovedTarget = true
+        targetSelected = true
         applyDraft(quiet: true)
     }
 
@@ -409,9 +458,11 @@ final class AppModel: ObservableObject {
     }
 
     func useFavorite(_ favorite: Favorite) {
-        setPoint(latitude: favorite.latitude, longitude: favorite.longitude, altitude: favorite.altitude)
+        setPoint(latitude: favorite.latitude, longitude: favorite.longitude,
+                 altitude: favorite.altitude, name: favorite.name)
         if let accuracy = favorite.accuracy { draft.accuracy = String(format: "%.1f", accuracy) }
         applyDraft(quiet: true)
+        mapRecenterToken += 1
     }
 
     // MARK: - Search
@@ -437,9 +488,10 @@ final class AppModel: ObservableObject {
     }
 
     func usePlace(_ place: Place) {
-        setPoint(latitude: place.latitude, longitude: place.longitude)
+        setPoint(latitude: place.latitude, longitude: place.longitude, name: place.name)
         placeQuery = place.name
         places = []
+        mapRecenterToken += 1
     }
 
     // MARK: - Identity
@@ -454,9 +506,8 @@ final class AppModel: ObservableObject {
     func applyImportedIdentity() {
         IdentitySource.prime()
         refreshIdentity()
-        guard let session = sessions.first, !session.hasIdentity else { return }
-        manager.stopAll()
-        startSession()
+        accessory.restartAfterIdentityChange()
+        refreshLater()
     }
 
     // MARK: - Helpers
