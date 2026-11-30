@@ -90,6 +90,7 @@ xcodebuild -project iap2loc.xcodeproj -scheme iap2loc \
 - **publish 单独调用**：创建时传 `publish:NO`，再显式 publish，让「端点已建」和「已发布」成为两个可观测状态。
 - **标记交换只做一次**：默认由 `Iap2Link` 的 detect 发起（`FF 55 02 00 EE 10`，15 秒窗口、每秒重发）。端点的独立探测默认关闭，只用于不启动会话时的单独诊断——两个都开会把回显读走，Detect 就等不到第二个 marker。
 - **`processIncomingData` 返回 NO 是致命错误**：泵线程随即标记端点失效并断开链路，不原地重试。
+- **endpoint UUID 是 73 字符的复合串**（`<连接UUID>_<端点UUID>`）：必须原样回传给 `processIncomingData:forEndpointWithUUID:`。早先按 64 字节缓冲存会被 `strlcpy` 截断，系统收到的是个不存在的 UUID，表现正是「publish 成功、但一个字节都不回」。
 - **发布后留 100 ms**：`publish` 返回后个别系统还没把端点挂到 iAP2 引擎，首次写太早会被丢掉（文档 §13.1(6)）。
 - **同一进程只发布一条连接**：两条会互踢（文档 §13.1(5)），所以 App 里启动新会话会先停掉旧的。
 - **单调时钟**：链路超时、退避、推流周期全部用 `mach_absolute_time`，不随用户改时间跳变。

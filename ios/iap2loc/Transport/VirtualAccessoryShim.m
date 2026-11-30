@@ -306,8 +306,11 @@ struct ACCEndpoint {
     volatile int sawDataOut;
     volatile int probeEchoed;
 
-    char connectionUUID[64];
-    char endpointUUID[64];
+    // CoreAccessories returns the endpoint UUID as "<connection>_<endpoint>" — 73 characters —
+    // and every processIncomingData call must use it verbatim. A 64-byte buffer truncated it, so
+    // the system received data addressed to a UUID it had never issued and stayed silent.
+    char connectionUUID[128];
+    char endpointUUID[128];
 };
 
 static void ACCConfigureSocket(int fd) {
@@ -488,6 +491,20 @@ static void ACCFreeEndpoint(ACCEndpointRef endpoint) {
     free(endpoint);
 }
 
+/// Copies a UUID into a fixed record field. Returns NO instead of truncating: a shortened UUID is
+/// still a syntactically valid string, so a silent cut would only show up as "the system ignores
+/// everything" much later.
+static BOOL ACCStoreUUID(char *field, size_t capacity, NSString *uuid) {
+    if (uuid == nil) { return NO; }
+    if (uuid.length >= capacity) {
+        ACCLog(@"UUID is %lu chars, the endpoint record only holds %lu",
+               (unsigned long)uuid.length, (unsigned long)(capacity - 1));
+        return NO;
+    }
+    strlcpy(field, uuid.UTF8String, capacity);
+    return YES;
+}
+
 static NSString *ACCStartConnection(id client, int type, NSString *identifier) {
     NSString *uuid = ACCCreateConnection(client, type, identifier);
     ACCLog(@"createConnection(type=%d) → %@", type, uuid ?: @"nil");
@@ -500,8 +517,8 @@ static NSString *ACCStartEndpoint(id client, int transport, int protocol, NSStri
     NSString *uuid = ACCCreateEndpoint(client, transport, protocol, identifier, handler, connectionUUID, publish);
     ACCLog(@"createEndpoint(transport=%d protocol=%d publish=%@) → %@",
            transport, protocol, publish ? @"YES" : @"NO", uuid ?: @"nil");
-    if (uuid != nil) {
-        strlcpy(endpoint->endpointUUID, uuid.UTF8String, sizeof(endpoint->endpointUUID));
+    if (uuid != nil && !ACCStoreUUID(endpoint->endpointUUID, sizeof(endpoint->endpointUUID), uuid)) {
+        return nil;
     }
     return uuid;
 }
@@ -584,7 +601,11 @@ ACCEndpointRef ACCEndpointOpen(NSInteger connectionType,
         ACCFreeEndpoint(endpoint);
         return NULL;
     }
-    strlcpy(endpoint->connectionUUID, connectionUUID.UTF8String, sizeof(endpoint->connectionUUID));
+    if (!ACCStoreUUID(endpoint->connectionUUID, sizeof(endpoint->connectionUUID), connectionUUID)) {
+        if (error) { *error = ACCError(6, @"createConnection 返回的 UUID 过长"); }
+        ACCFreeEndpoint(endpoint);
+        return NULL;
+    }
 
     ACCEndpointRef handlerEndpoint = endpoint;
     // The system calls this on its own queue with (connection, endpoint, data). Keep it to a single
@@ -638,8 +659,8 @@ ACCEndpointRef ACCEndpointOpen(NSInteger connectionType,
 
         identifier = [@"virtual." stringByAppendingString:[NSUUID UUID].UUIDString];
         connectionUUID = ACCStartConnection(client, (int)connectionType, identifier);
-        if (connectionUUID != nil) {
-            strlcpy(endpoint->connectionUUID, connectionUUID.UTF8String, sizeof(endpoint->connectionUUID));
+        if (connectionUUID != nil &&
+            ACCStoreUUID(endpoint->connectionUUID, sizeof(endpoint->connectionUUID), connectionUUID)) {
             endpointUUID = ACCStartEndpoint(client, (int)transportType, (int)protocolType,
                                             identifier, dataOut, connectionUUID, YES, endpoint);
         }
@@ -674,7 +695,7 @@ ACCEndpointRef ACCEndpointOpen(NSInteger connectionType,
     // Only after the echo does the endpoint count as usable; the iAP2 handshake starts above.
     BOOL echoed = probe ? ACCProbe(endpoint, probeTimeout) : YES;
     endpoint->probeEchoed = (probe && echoed) ? 1 : 0;
-    ACCLog(@"probe → %@", echoed ? @"echoed" : @"no echo");
+    ACCLog(@"probe → %@", probe ? (echoed ? @"echoed" : @"no echo") : @"skipped");
     if (!echoed && probeRequired) {
         if (error) {
             *error = ACCError(9, @"端点未就绪：没有收到 iAP2 探测序列（FF 55 02 00 EE 10）的回显");
@@ -688,7 +709,8 @@ ACCEndpointRef ACCEndpointOpen(NSInteger connectionType,
         ACCLog(@"probe had no echo; continuing, the iAP2 detect phase will decide");
     }
 
-    ACCLog(@"endpoint ready (%s)", endpoint->endpointUUID);
+    ACCLog(@"endpoint ready (%s, %lu chars)",
+           endpoint->endpointUUID, (unsigned long)strlen(endpoint->endpointUUID));
     return endpoint;
 }
 
