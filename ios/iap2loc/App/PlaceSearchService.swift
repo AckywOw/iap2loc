@@ -24,7 +24,7 @@ enum PlaceSearchService {
         request.naturalLanguageQuery = trimmed
         if let near {
             request.region = MKCoordinateRegion(
-                center: CLLocationCoordinate2D(latitude: near.latitude, longitude: near.longitude),
+                center: MapDatum.map(near),
                 latitudinalMeters: 80_000,
                 longitudinalMeters: 80_000
             )
@@ -46,8 +46,10 @@ enum PlaceSearchService {
                                    item.placemark.administrativeArea]
                         .compactMap { $0 }
                         .joined(separator: " ")
+                    // The search results live in the map's datum; the app stores WGS-84.
+                    let point = MapDatum.wgs(fromMap: coordinate)
                     return Place(name: name, address: address,
-                                 latitude: coordinate.latitude, longitude: coordinate.longitude)
+                                 latitude: point.latitude, longitude: point.longitude)
                 }
                 completion(.success(places))
             }

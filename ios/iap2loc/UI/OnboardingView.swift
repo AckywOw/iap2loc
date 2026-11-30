@@ -178,10 +178,7 @@ struct OnboardingView: View {
                 }
 
                 if let location = model.reporter.lastLocation {
-                    let distance = Geo.distance(
-                        model.targetPoint,
-                        GeoPoint(location.coordinate.latitude, location.coordinate.longitude)
-                    )
+                    let distance = model.distanceToDevice ?? 0
                     ValueRow(label: "与目标距离", value: distance.distanceText)
                     ValueRow(label: "系统坐标", value: String(format: "%.6f, %.6f",
                                                          location.coordinate.latitude,

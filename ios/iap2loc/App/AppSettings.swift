@@ -12,8 +12,10 @@ final class AppSettings: ObservableObject {
         static let transportType = "transportType"
         static let protocolType = "protocolType"
         static let keepAlive = "keepAlive"
-        static let datum = "datum"
         static let rate = "defaultRate"
+        static let lastLatitude = "lastLatitude"
+        static let lastLongitude = "lastLongitude"
+        static let lastAltitude = "lastAltitude"
         static let onboardingDone = "onboardingDone"
         static let disclaimerAccepted = "disclaimerAccepted"
     }
@@ -60,11 +62,6 @@ final class AppSettings: ObservableObject {
         didSet { store.set(keepAlive, forKey: Key.keepAlive) }
     }
 
-    /// "wgs" sends the picked coordinate as is, "gcj" applies the GCJ-02 offset first.
-    @Published var datum: String {
-        didSet { store.set(datum, forKey: Key.datum) }
-    }
-
     @Published var defaultRate: Int {
         didSet { store.set(defaultRate, forKey: Key.rate) }
     }
@@ -87,11 +84,32 @@ final class AppSettings: ObservableObject {
         transportType = store.object(forKey: Key.transportType) as? Int ?? 5
         protocolType = store.object(forKey: Key.protocolType) as? Int ?? 4
         keepAlive = store.object(forKey: Key.keepAlive) as? Bool ?? true
-        datum = store.string(forKey: Key.datum) ?? "wgs"
         defaultRate = store.object(forKey: Key.rate) as? Int ?? 250
         onboardingDone = store.bool(forKey: Key.onboardingDone)
         disclaimerAccepted = store.bool(forKey: Key.disclaimerAccepted)
         Log.verbose = verboseLog
+    }
+
+    // MARK: - Last target
+
+    /// The place the user picked last time. Without it a relaunch would silently jump back to the
+    /// phone's own position, which defeats the point of a one-button app.
+    var rememberedTarget: GeoPoint? {
+        guard let latitude = store.object(forKey: Key.lastLatitude) as? Double,
+              let longitude = store.object(forKey: Key.lastLongitude) as? Double,
+              latitude.isFinite, longitude.isFinite,
+              abs(latitude) <= 90, abs(longitude) <= 180 else { return nil }
+        return GeoPoint(latitude, longitude, store.object(forKey: Key.lastAltitude) as? Double)
+    }
+
+    func rememberTarget(_ point: GeoPoint) {
+        store.set(point.latitude, forKey: Key.lastLatitude)
+        store.set(point.longitude, forKey: Key.lastLongitude)
+        if let altitude = point.altitude {
+            store.set(altitude, forKey: Key.lastAltitude)
+        } else {
+            store.removeObject(forKey: Key.lastAltitude)
+        }
     }
 
     var virtualAccessoryOptions: VirtualAccessoryOptions {

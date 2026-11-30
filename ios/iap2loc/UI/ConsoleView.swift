@@ -98,22 +98,20 @@ struct ConsoleView: View {
 
     private var map: some View {
         MapPicker(
-            target: CLLocationCoordinate2D(latitude: model.target.latitude, longitude: model.target.longitude),
-            route: model.route.map {
-                CLLocationCoordinate2D(latitude: $0.point.latitude, longitude: $0.point.longitude)
-            },
+            target: model.targetOnMap,
+            route: model.route.map { MapDatum.map($0.point) },
             mode: model.draft.mode,
             recenterToken: recenterToken,
             onTap: { coordinate in
                 if model.draft.mode == .path {
-                    model.addRoutePoint(latitude: coordinate.latitude, longitude: coordinate.longitude)
+                    model.addRoutePoint(fromMap: coordinate.latitude, longitude: coordinate.longitude)
                 } else {
-                    model.setPoint(latitude: coordinate.latitude, longitude: coordinate.longitude)
+                    model.setPoint(fromMap: coordinate.latitude, longitude: coordinate.longitude)
                 }
             },
             onLongPress: { coordinate in
                 guard model.draft.mode == .path, !model.route.isEmpty else { return }
-                let tapped = GeoPoint(coordinate.latitude, coordinate.longitude)
+                let tapped = MapDatum.wgs(fromMap: coordinate)
                 var nearest = 0
                 var nearestDistance = Double.greatestFiniteMagnitude
                 for (index, vertex) in model.route.enumerated() {
@@ -150,14 +148,13 @@ struct ConsoleView: View {
 
             Spacer()
 
-            if let location = model.reporter.lastLocation {
-                Text(Geo.distance(model.targetPoint,
-                                  GeoPoint(location.coordinate.latitude, location.coordinate.longitude)).distanceText)
+            if let distance = model.distanceToDevice {
+                Text(distance.distanceText)
                     .font(.caption.monospacedDigit())
                     .foregroundStyle(.secondary)
             }
 
-            Text(model.settings.datum == "gcj" ? "GCJ-02" : "WGS-84")
+            Text("WGS-84")
                 .font(.caption2.weight(.semibold))
                 .padding(.horizontal, 6)
                 .padding(.vertical, 3)

@@ -220,16 +220,12 @@ struct SettingsView: View {
         Section {
             Toggle("后台保活（定位后台模式）", isOn: setting(\.keepAlive))
             Toggle("详细协议日志", isOn: setting(\.verboseLog))
-            Picker("坐标系", selection: setting(\.datum)) {
-                Text("WGS-84（默认）").tag("wgs")
-                Text("GCJ-02（高德）").tag("gcj")
-            }
             Stepper("默认周期 \(model.settings.defaultRate) ms",
                     value: setting(\.defaultRate), in: 10...5000, step: 10)
         } header: {
             Text("运行")
         } footer: {
-            Text("后台保活需要「定位」权限：没有它，App 进入后台几分钟后会被挂起，端点随之失效。坐标系只影响应用修改时是否加 GCJ-02 偏移。")
+            Text("后台保活需要「定位」权限：没有它，App 进入后台几分钟后会被挂起，端点随之失效。地图选点与搜索结果会自动从 GCJ-02 换算成 WGS-84 再下发，手动输入的经纬度按 WGS-84 处理。")
         }
     }
 
