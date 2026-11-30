@@ -249,6 +249,13 @@ jobs:
             exit 1
           fi
           plutil -extract CFBundleIdentifier raw -o - Payload/iap2loc.app/Info.plist | grep -qx 'io.github.d1ngtalk.iap2loc'
+          plutil -extract NSSupportsLiveActivities raw -o - Payload/iap2loc.app/Info.plist | grep -qx 'true'
+          extension='Payload/iap2loc.app/PlugIns/LocationActivityExtension.appex'
+          test -f "$extension/LocationActivityExtension"
+          plutil -extract CFBundleIdentifier raw -o - "$extension/Info.plist" | grep -qx 'io.github.d1ngtalk.iap2loc.activity'
+          plutil -extract NSExtension.NSExtensionPointIdentifier raw -o - "$extension/Info.plist" | grep -qx 'com.apple.widgetkit-extension'
+          plutil -extract MinimumOSVersion raw -o - "$extension/Info.plist" | grep -qx '16.2'
+          lipo -info "$extension/LocationActivityExtension" | tee /dev/stderr | grep -q 'arm64'
           plutil -extract CFBundleShortVersionString raw -o - Payload/iap2loc.app/Info.plist
           lipo -info Payload/iap2loc.app/iap2loc | tee /dev/stderr | grep -q 'arm64'
           size="$(du -h iap2loc-ios-unsigned.ipa | cut -f1)"
