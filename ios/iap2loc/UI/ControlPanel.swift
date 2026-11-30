@@ -33,6 +33,7 @@ struct ControlPanel: View {
         panelContent
             .liquidGlass(in: shape)
             .floatingShadow()
+            .overlay(alignment: .top) { handle }
     }
 
     @ViewBuilder private var panelContent: some View {
@@ -43,7 +44,7 @@ struct ControlPanel: View {
                     if showsDetails { details }
                 }
                 .padding(.horizontal, 16)
-                .padding(.top, 4)
+                .padding(.top, 28)
                 .padding(.bottom, 16)
             }
             .frame(height: dragStartHeight != nil ? interactiveHeight : upperHeight)
@@ -52,7 +53,7 @@ struct ControlPanel: View {
             VStack(spacing: 12) {
                 VStack(spacing: 8) { summary }
                     .background(GeometryReader { geometry in
-                        Color.clear.preference(key: CollapsedPanelHeight.self, value: geometry.size.height + 16)
+                        Color.clear.preference(key: CollapsedPanelHeight.self, value: geometry.size.height + 40)
                     })
                 if showsDetails {
                     ScrollView {
@@ -62,7 +63,7 @@ struct ControlPanel: View {
                 }
             }
             .padding(.horizontal, 16)
-            .padding(.top, 4)
+            .padding(.top, 28)
             .padding(.bottom, 12)
             .frame(height: expanded || dragStartHeight != nil ? interactiveHeight : nil, alignment: .top)
             .onPreferenceChange(CollapsedPanelHeight.self) { if $0 > 0 { collapsedHeight = $0 } }
@@ -72,7 +73,6 @@ struct ControlPanel: View {
 
     private var summary: some View {
         Group {
-            handle
             targetRow
             primaryAction
         }
@@ -105,7 +105,7 @@ struct ControlPanel: View {
             .frame(width: 36, height: 4)
             // A grabber only needs a thin grip; the full-width strip underneath keeps the drag
             // target usable without pushing the target row down the card.
-            .frame(maxWidth: .infinity, minHeight: 12)
+            .frame(maxWidth: .infinity, minHeight: 44)
             .contentShape(Rectangle())
             // A grip follows the finger, so a Button may still receive its release inside its
             // moving bounds. Exclusive recognition prevents a drag also triggering a tap.
