@@ -44,7 +44,7 @@ open ios/iap2loc.xcodeproj
 3. 在 iPhone 模拟器上跑单元测试（协议向量、会话全流程、签名、配置）；
 4. `xcodebuild -sdk iphoneos` 构建 **未签名** IPA，并校验包内不含任何 MFi 材料。
 
-产物是 `iap2loc-ios-unsigned` Artifact 里的 `iap2loc-ios-unsigned.ipa`（约 0.5 MB）与 `SHA256SUMS`。它的签名是空的，需要用 AltStore、Sideloadly 或 TrollStore 之类的方式自签安装；这也是「没有 macOS 和 Xcode 也能拿到可安装包」的路径。
+产物是 `iap2loc-ios-unsigned` Artifact 里的 `iap2loc-ios-unsigned.ipa` 与 `SHA256SUMS`。它的签名是空的，需要用 AltStore、Sideloadly 或 TrollStore 之类的方式自签安装；这也是「没有 macOS 和 Xcode 也能拿到可安装包」的路径。
 
 本地复现 CI 的关键步骤：
 

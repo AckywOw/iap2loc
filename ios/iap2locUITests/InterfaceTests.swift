@@ -83,9 +83,11 @@ final class InterfaceTests: XCTestCase {
         XCTAssertTrue(app.buttons["settings.importIdentity"].waitForExistence(timeout: 5))
         capture("07-mfi")
         app.buttons["settings.importIdentity"].tap()
-        XCTAssertTrue(app.buttons["取消"].waitForExistence(timeout: 5))
+        let cancel = app.buttons.matching(NSPredicate(format: "label == %@ OR label == %@", "取消", "Cancel")).firstMatch
+        let importerAppeared = cancel.waitForExistence(timeout: 20)
         capture("07-importer")
-        app.buttons["取消"].tap()
+        XCTAssertTrue(importerAppeared)
+        cancel.tap()
         app.navigationBars.buttons.element(boundBy: 0).tap()
         let runtime = app.buttons["settings.runtime"]
         reveal(runtime)

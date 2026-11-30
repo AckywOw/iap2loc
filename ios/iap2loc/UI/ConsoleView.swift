@@ -112,7 +112,10 @@ struct ConsoleView: View {
                           allowsMultipleSelection: false) { result in
                 switch result {
                 case let .success(urls):
-                    if let url = urls.first { model.importGPX(url) }
+                    if let url = urls.first {
+                        model.importGPX(url)
+                        recenterToken += 1
+                    }
                 case let .failure(error):
                     model.showToast("导入失败：\(error.localizedDescription)")
                 }
@@ -132,9 +135,15 @@ struct ConsoleView: View {
 
     // MARK: - Map
 
+    /// A route marker denotes its actual first vertex, including routes imported away from the point target.
+    private var displayedTarget: GeoPoint {
+        if model.draft.mode == .path, let first = model.route.first { return first.point }
+        return model.targetPoint
+    }
+
     private var map: some View {
         MapPicker(
-            target: model.targetOnMap,
+            target: MapDatum.map(displayedTarget),
             route: model.route.map { MapDatum.map($0.point) },
             mode: model.draft.mode,
             recenterToken: recenterToken,
@@ -256,9 +265,10 @@ struct ConsoleView: View {
 
     private var coordinateSummary: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("已应用坐标").font(.caption).foregroundStyle(AppTheme.secondary)
-            Text(String(format: "%.6f", model.target.resolvedLatitude))
-            Text(String(format: "%.6f", model.target.resolvedLongitude))
+            Text(model.draft.mode == .path ? "路径起点" : "已应用坐标")
+                .font(.caption).foregroundStyle(AppTheme.secondary)
+            Text(String(format: "%.6f", displayedTarget.latitude))
+            Text(String(format: "%.6f", displayedTarget.longitude))
         }
         .font(.system(.subheadline, design: .monospaced).weight(.medium))
         .foregroundStyle(AppTheme.text)
@@ -269,7 +279,7 @@ struct ConsoleView: View {
 
     private var altitudeSummary: some View {
         VStack(alignment: .leading, spacing: 12) {
-            MetricView(title: "海拔", value: String(format: "%.1f m", model.target.resolvedAltitude ?? 0))
+            MetricView(title: "设定海拔", value: String(format: "%.1f m", model.target.resolvedAltitude ?? 0))
             Text(speedSummary)
                 .font(.caption.monospacedDigit())
                 .foregroundStyle(AppTheme.secondary)
@@ -295,7 +305,7 @@ struct ConsoleView: View {
         .padding(.vertical, 10)
         .frame(maxWidth: 760)
         .frame(maxWidth: .infinity)
-        .background(AppTheme.background.opacity(0.98))
+        .background(AppTheme.background)
         .overlay(alignment: .top) { Rectangle().fill(AppTheme.separator).frame(height: 1) }
     }
 
@@ -429,8 +439,8 @@ struct ConsoleView: View {
                     get: { model.draft.mode },
                     set: { model.setMode($0) }
                 )) {
-                    Label("单点定位", systemImage: "mappin.and.ellipse").tag(TargetMode.point)
-                    Label("路径回放", systemImage: "point.topleft.down.curvedto.point.bottomright.up").tag(TargetMode.path)
+                    Text("单点定位").tag(TargetMode.point)
+                    Text("路径回放").tag(TargetMode.path)
                 }
                 .pickerStyle(.segmented)
                 .accessibilityIdentifier("console.mode")

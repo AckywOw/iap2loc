@@ -106,8 +106,13 @@ jobs:
           import json, re, subprocess, sys
           with open(sys.argv[1]) as source:
               data = json.load(source)["devices"]
+          sdk = tuple(map(int, subprocess.check_output(
+              ["xcrun", "--sdk", "iphonesimulator", "--show-sdk-version"], text=True).strip().split(".")))
+          def runtime_rank(key):
+              version = tuple(map(int, re.findall(r"\d+", key)))
+              return (version == sdk, version[0] == sdk[0], version)
           runtimes = sorted((key for key in data if "iOS" in key),
-                            key=lambda key: tuple(map(int, re.findall(r"\d+", key))), reverse=True)
+                            key=runtime_rank, reverse=True)
           for runtime in runtimes:
               phones = [device for device in data[runtime]
                         if device.get("isAvailable", True) and device["name"].startswith("iPhone")]
@@ -163,7 +168,10 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: iap2loc-ios-ui-screenshots
-          path: ios/build/ui-screenshots
+          path: |
+            ios/build/ui-screenshots/**/*.png
+            ios/build/ui-screenshots/**/*.json
+            ios/build/ui-screenshots/**/*.txt
           if-no-files-found: ignore
           retention-days: 14
 
