@@ -38,21 +38,21 @@ struct ControlPanel: View {
     @ViewBuilder private var panelContent: some View {
         if (typeSize.isAccessibilitySize && expanded) || verticalSizeClass == .compact {
             ScrollView {
-                VStack(spacing: 14) {
+                VStack(spacing: 12) {
                     summary
                     if showsDetails { details }
                 }
                 .padding(.horizontal, 16)
-                .padding(.top, 8)
+                .padding(.top, 4)
                 .padding(.bottom, 16)
             }
             .frame(height: dragStartHeight != nil ? interactiveHeight : upperHeight)
             .accessibilityIdentifier("console.panel.details")
         } else {
-            VStack(spacing: 14) {
-                VStack(spacing: 14) { summary }
+            VStack(spacing: 12) {
+                VStack(spacing: 12) { summary }
                     .background(GeometryReader { geometry in
-                        Color.clear.preference(key: CollapsedPanelHeight.self, value: geometry.size.height + 24)
+                        Color.clear.preference(key: CollapsedPanelHeight.self, value: geometry.size.height + 16)
                     })
                 if showsDetails {
                     ScrollView {
@@ -62,8 +62,8 @@ struct ControlPanel: View {
                 }
             }
             .padding(.horizontal, 16)
-            .padding(.top, 8)
-            .padding(.bottom, 16)
+            .padding(.top, 4)
+            .padding(.bottom, 12)
             .frame(height: expanded || dragStartHeight != nil ? interactiveHeight : nil, alignment: .top)
             .onPreferenceChange(CollapsedPanelHeight.self) { if $0 > 0 { collapsedHeight = $0 } }
             .clipped()
@@ -102,8 +102,10 @@ struct ControlPanel: View {
             }
         return Capsule()
             .fill(AppTheme.secondary.opacity(0.5))
-            .frame(width: 38, height: 5)
-            .frame(maxWidth: .infinity, minHeight: 44)
+            .frame(width: 36, height: 4)
+            // A grabber only needs a thin grip; the full-width strip underneath keeps the drag
+            // target usable without pushing the target row down the card.
+            .frame(maxWidth: .infinity, minHeight: 20)
             .contentShape(Rectangle())
             // A grip follows the finger, so a Button may still receive its release inside its
             // moving bounds. Exclusive recognition prevents a drag also triggering a tap.
@@ -260,7 +262,7 @@ struct ControlPanel: View {
     // MARK: - Expanded details
 
     private var details: some View {
-        VStack(spacing: 14) {
+        VStack(spacing: 12) {
             Divider().overlay(AppTheme.separator)
             modePicker
             if model.draft.mode == .point {
