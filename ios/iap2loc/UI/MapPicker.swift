@@ -11,6 +11,9 @@ struct MapPicker: UIViewRepresentable {
     /// False after the user clears the target: keep the camera, hide the pin.
     var showsTarget = true
     var showsSystemLocation = false
+    /// The accuracy the target is streamed with, in metres. Drawn as a geographic circle so its
+    /// radius follows both the camera and the configured precision.
+    var accuracyMeters: Double? = nil
     /// Increment to ask the map to centre on the target again.
     var recenterToken: Int
     /// SwiftUI glass surfaces render above the map. Never treat their touches as map selection.
@@ -64,7 +67,7 @@ struct MapPicker: UIViewRepresentable {
         }
 
         context.coordinator.rebuild(on: mapView, target: target, route: route, mode: mode,
-                                    showsTarget: showsTarget)
+                                    showsTarget: showsTarget, accuracyMeters: accuracyMeters)
         context.coordinator.updateUserLocationVisibility(on: mapView)
     }
 
@@ -76,6 +79,7 @@ struct MapPicker: UIViewRepresentable {
         private var drawnTarget: CLLocationCoordinate2D?
         private var drawnMode: TargetMode = .point
         private var drawnShowsTarget = true
+        private var drawnAccuracy: Double?
 
         init(_ parent: MapPicker) {
             self.parent = parent
@@ -111,15 +115,17 @@ struct MapPicker: UIViewRepresentable {
         }
 
         func rebuild(on mapView: MKMapView, target: CLLocationCoordinate2D,
-                     route: [CLLocationCoordinate2D], mode: TargetMode, showsTarget: Bool) {
+                     route: [CLLocationCoordinate2D], mode: TargetMode, showsTarget: Bool,
+                     accuracyMeters: Double? = nil) {
             let targetMoved = drawnTarget == nil ||
                 abs((drawnTarget?.latitude ?? 0) - target.latitude) > 1e-9 ||
                 abs((drawnTarget?.longitude ?? 0) - target.longitude) > 1e-9
             let routeChanged = route.count != drawnRoute.count || mode != drawnMode ||
                 zip(route, drawnRoute).contains { abs($0.latitude - $1.latitude) > 1e-9 || abs($0.longitude - $1.longitude) > 1e-9 }
             let visibilityChanged = showsTarget != drawnShowsTarget
+            let accuracyChanged = accuracyMeters != drawnAccuracy
 
-            guard targetMoved || routeChanged || visibilityChanged else { return }
+            guard targetMoved || routeChanged || visibilityChanged || accuracyChanged else { return }
 
             let annotations = mapView.annotations.filter { $0 is TargetAnnotation }
             mapView.removeAnnotations(annotations)
@@ -137,11 +143,26 @@ struct MapPicker: UIViewRepresentable {
                 mapView.addOverlay(polyline)
             }
 
+            // Only the single-point target is the streamed position, so a path never shows a
+            // precision ring pinned to its first vertex.
+            drawAccuracyCircle(on: mapView, center: target,
+                               radius: showsTarget && mode == .point ? accuracyMeters : nil)
+
             drawnTarget = target
             drawnRoute = route
             drawnMode = mode
             drawnShowsTarget = showsTarget
+            drawnAccuracy = accuracyMeters
             updateOverlap(on: mapView)
+        }
+
+        /// A real geographic circle, not a fixed-size halo: MapKit projects it in metres, so it
+        /// shrinks when the camera pulls back and grows when the user zooms in, and it is redrawn
+        /// whenever the configured accuracy changes.
+        private func drawAccuracyCircle(on mapView: MKMapView, center: CLLocationCoordinate2D, radius: Double?) {
+            mapView.removeOverlays(mapView.overlays.filter { $0 is AccuracyCircle })
+            guard let radius, radius.isFinite, radius > 0, CLLocationCoordinate2DIsValid(center) else { return }
+            mapView.addOverlay(AccuracyCircle(center: center, radius: min(radius, 50_000)), level: .aboveRoads)
         }
 
         func updateUserLocationVisibility(on mapView: MKMapView) {
@@ -171,6 +192,13 @@ struct MapPicker: UIViewRepresentable {
 
 
         func mapView(_ mapView: MKMapView, rendererFor overlay: MKOverlay) -> MKOverlayRenderer {
+            if let circle = overlay as? AccuracyCircle {
+                let renderer = MKCircleRenderer(circle: circle)
+                renderer.fillColor = UIColor(AppTheme.cyan).withAlphaComponent(0.07)
+                renderer.strokeColor = UIColor(AppTheme.cyan).withAlphaComponent(0.30)
+                renderer.lineWidth = 1
+                return renderer
+            }
             if let polyline = overlay as? MKPolyline {
                 let renderer = MKPolylineRenderer(polyline: polyline)
                 renderer.strokeColor = UIColor(AppTheme.cyan)
@@ -214,9 +242,17 @@ struct MapPicker: UIViewRepresentable {
 
 /// The centre of the reticle is the exact map coordinate; no continuous animation.
 final class TargetAnnotation: MKPointAnnotation {}
+
+/// Distinguishes the precision ring from route polylines when overlays are replaced.
+final class AccuracyCircle: MKCircle {}
+
+/// A reticle the size of the native blue dot. The precision ring around it is a separate geographic
+/// overlay, so the marker itself must not carry a fixed-size halo any more.
 private final class TargetAnnotationView: MKAnnotationView {
-    private let core = UIView(frame: CGRect(x: 17, y: 17, width: 30, height: 30))
-    private let dot = UIView(frame: CGRect(x: 28, y: 28, width: 8, height: 8))
+    private static let diameter: CGFloat = 24
+    private let ring = UIView()
+    private let core = UIView()
+    private let dot = UIView()
     var showsReportedCentre = false {
         didSet {
             core.backgroundColor = showsReportedCentre ? .clear : UIColor(AppTheme.accent)
@@ -226,26 +262,33 @@ private final class TargetAnnotationView: MKAnnotationView {
     }
     override init(annotation: MKAnnotation?, reuseIdentifier: String?) {
         super.init(annotation: annotation, reuseIdentifier: reuseIdentifier)
-        frame = CGRect(x: 0, y: 0, width: 64, height: 64)
+        let size = Self.diameter
+        frame = CGRect(x: 0, y: 0, width: size, height: size)
         isAccessibilityElement = true
-        let halo = UIView(frame: bounds)
-        halo.backgroundColor = UIColor(AppTheme.cyan).withAlphaComponent(0.10)
-        halo.layer.cornerRadius = 32
-        halo.layer.borderWidth = 1
-        halo.layer.borderColor = UIColor(AppTheme.cyan).withAlphaComponent(0.45).cgColor
-        halo.isUserInteractionEnabled = false
-        addSubview(halo)
+
+        ring.frame = bounds
+        ring.backgroundColor = UIColor(AppTheme.cyan).withAlphaComponent(0.10)
+        ring.layer.cornerRadius = size / 2
+        ring.layer.borderWidth = 1
+        ring.layer.borderColor = UIColor(AppTheme.cyan).withAlphaComponent(0.45).cgColor
+        ring.isUserInteractionEnabled = false
+        addSubview(ring)
+
+        let coreSize: CGFloat = 13
+        core.frame = CGRect(x: (size - coreSize) / 2, y: (size - coreSize) / 2, width: coreSize, height: coreSize)
         core.backgroundColor = UIColor(AppTheme.accent)
-        core.layer.cornerRadius = 15
+        core.layer.cornerRadius = coreSize / 2
         core.layer.borderColor = UIColor.white.cgColor
-        core.layer.borderWidth = 2.5
+        core.layer.borderWidth = 2
         core.layer.shadowColor = UIColor(AppTheme.accent).cgColor
-        core.layer.shadowOpacity = 0.6
-        core.layer.shadowRadius = 10
+        core.layer.shadowOpacity = 0.45
+        core.layer.shadowRadius = 4
         core.isUserInteractionEnabled = false
         addSubview(core)
+
+        dot.frame = CGRect(x: (size - 4) / 2, y: (size - 4) / 2, width: 4, height: 4)
         dot.backgroundColor = .white
-        dot.layer.cornerRadius = 4
+        dot.layer.cornerRadius = 2
         dot.isUserInteractionEnabled = false
         addSubview(dot)
     }

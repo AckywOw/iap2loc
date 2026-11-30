@@ -4,6 +4,14 @@ import MapKit
 
 @MainActor
 final class MapOverlayTests: XCTestCase {
+    private func polylines(_ map: MKMapView) -> [MKPolyline] {
+        map.overlays.compactMap { $0 as? MKPolyline }
+    }
+
+    private func accuracyCircles(_ map: MKMapView) -> [AccuracyCircle] {
+        map.overlays.compactMap { $0 as? AccuracyCircle }
+    }
+
     func testRouteDisappearsInPointModeAndReappearsFromRetainedData() {
         let point = CLLocationCoordinate2D(latitude: 31.2304, longitude: 121.4737)
         let route = [point, CLLocationCoordinate2D(latitude: 31.2314, longitude: 121.4757)]
@@ -12,14 +20,44 @@ final class MapOverlayTests: XCTestCase {
         let map = MKMapView()
         for _ in 0..<5 {
             coordinator.rebuild(on: map, target: point, route: route, mode: .path, showsTarget: true)
-            XCTAssertEqual(map.overlays.filter { $0 is MKPolyline }.count, 1)
+            XCTAssertEqual(polylines(map).count, 1)
             coordinator.rebuild(on: map, target: point, route: route, mode: .point, showsTarget: true)
-            XCTAssertTrue(map.overlays.isEmpty)
+            XCTAssertTrue(polylines(map).isEmpty)
             XCTAssertEqual(map.annotations.filter { $0 is TargetAnnotation }.count, 1)
         }
         coordinator.rebuild(on: map, target: point, route: [point], mode: .path, showsTarget: true)
-        XCTAssertTrue(map.overlays.isEmpty)
+        XCTAssertTrue(polylines(map).isEmpty)
     }
+
+    /// The precision ring is geographic, so its radius is the configured accuracy in metres rather
+    /// than a fixed number of points. That is what makes it follow the camera and the config.
+    func testAccuracyCircleUsesTheConfiguredRadiusAndIsReplaced() {
+        let point = CLLocationCoordinate2D(latitude: 31.2304, longitude: 121.4737)
+        let picker = MapPicker(target: point, route: [], mode: .point, recenterToken: 0, onTap: { _ in }, onLongPress: { _ in })
+        let coordinator = picker.makeCoordinator()
+        let map = MKMapView()
+
+        coordinator.rebuild(on: map, target: point, route: [], mode: .point, showsTarget: true, accuracyMeters: 12)
+        let first = accuracyCircles(map)
+        XCTAssertEqual(first.count, 1)
+        XCTAssertEqual(first.first?.radius ?? 0, 12, accuracy: 0.001)
+        XCTAssertEqual(first.first?.coordinate.latitude ?? 0, point.latitude, accuracy: 1e-9)
+
+        // A new configured accuracy must resize the single ring, not stack a second one.
+        coordinator.rebuild(on: map, target: point, route: [], mode: .point, showsTarget: true, accuracyMeters: 40)
+        XCTAssertEqual(accuracyCircles(map).map(\.radius), [40])
+
+        // An unset accuracy removes the ring instead of leaving the previous radius behind.
+        coordinator.rebuild(on: map, target: point, route: [], mode: .point, showsTarget: true, accuracyMeters: nil)
+        XCTAssertTrue(accuracyCircles(map).isEmpty)
+
+        // A cleared target must not keep a ring around a position that is no longer streamed.
+        coordinator.rebuild(on: map, target: point, route: [], mode: .point, showsTarget: true, accuracyMeters: 8)
+        XCTAssertEqual(accuracyCircles(map).count, 1)
+        coordinator.rebuild(on: map, target: point, route: [], mode: .point, showsTarget: false, accuracyMeters: 8)
+        XCTAssertTrue(accuracyCircles(map).isEmpty)
+    }
+
     func testSystemLocationUsesTheNativeViewWithoutFabricatingAFix() throws {
         let point = CLLocationCoordinate2D(latitude: 31.2304, longitude: 121.4737)
         let picker = MapPicker(target: point, route: [], mode: .point, recenterToken: 0, onTap: { _ in }, onLongPress: { _ in })
