@@ -6,6 +6,7 @@ struct ConnectionSheet: View {
     @ObservedObject var model: AppModel
     @Binding var tab: Int
     @Environment(\.dismiss) private var dismiss
+    @State private var detent: PresentationDetent = .large
 
     var body: some View {
         NavigationStack {
@@ -34,6 +35,10 @@ struct ConnectionSheet: View {
                     LabeledContent("连接") {
                         StatusPill(text: model.accessoryState.title, color: linkColor)
                     }
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel("虚拟配件连接")
+                    .accessibilityValue(model.accessoryState.title)
+                    .accessibilityIdentifier("connection.link")
                     if let session = model.sessions.first {
                         LabeledContent("阶段", value: session.stage.text)
                         LabeledContent("链路", value: session.link)
@@ -101,7 +106,7 @@ struct ConnectionSheet: View {
                 }
             }
         }
-        .presentationDetents([.medium, .large])
+        .presentationDetents([.medium, .large], selection: $detent)
         .presentationDragIndicator(.visible)
     }
 

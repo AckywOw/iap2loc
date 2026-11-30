@@ -7,9 +7,13 @@ import UIKit
 struct TargetConfigSheet: View {
     @ObservedObject var model: AppModel
     @Environment(\.dismiss) private var dismiss
-    @State private var original: TargetDraft?
-    @State private var applied = false
+    @State private var draft: TargetDraft
     @State private var invalidCoordinates = false
+
+    @MainActor init(model: AppModel) {
+        self.model = model
+        _draft = State(initialValue: model.draft)
+    }
 
     var body: some View {
         NavigationStack {
@@ -22,11 +26,11 @@ struct TargetConfigSheet: View {
                     }
                 }
                 Section {
-                    field("纬度", text: $model.draft.latitude, keyboard: .numbersAndPunctuation)
-                    field("经度", text: $model.draft.longitude, keyboard: .numbersAndPunctuation)
-                    field("海拔 m", text: $model.draft.altitude, keyboard: .numbersAndPunctuation,
+                    field("纬度", text: $draft.latitude, keyboard: .numbersAndPunctuation)
+                    field("经度", text: $draft.longitude, keyboard: .numbersAndPunctuation)
+                    field("海拔 m", text: $draft.altitude, keyboard: .numbersAndPunctuation,
                           prompt: "留空 = 0")
-                    field("精度 m", text: $model.draft.accuracy, keyboard: .numbersAndPunctuation,
+                    field("精度 m", text: $draft.accuracy, keyboard: .numbersAndPunctuation,
                           prompt: "留空 = 按 HDOP")
                 } header: {
                     Text("坐标")
@@ -35,23 +39,23 @@ struct TargetConfigSheet: View {
                 }
 
                 Section("运动") {
-                    field("速度 m/s", text: $model.draft.speed, keyboard: .numbersAndPunctuation,
+                    field("速度 m/s", text: $draft.speed, keyboard: .numbersAndPunctuation,
                           prompt: "留空 = 0")
-                    field("航向 °", text: $model.draft.bearing, keyboard: .numbersAndPunctuation,
+                    field("航向 °", text: $draft.bearing, keyboard: .numbersAndPunctuation,
                           prompt: "留空 = 不填")
                 }
 
                 Section {
-                    field("半径 m", text: $model.draft.jitter, keyboard: .numberPad, prompt: "0")
-                    Toggle("随机精度", isOn: $model.draft.jitterAccuracy)
-                    if model.draft.jitterAccuracy {
-                        field("精度最小", text: $model.draft.accuracyMin, keyboard: .numbersAndPunctuation)
-                        field("精度最大", text: $model.draft.accuracyMax, keyboard: .numbersAndPunctuation)
+                    field("半径 m", text: $draft.jitter, keyboard: .numberPad, prompt: "0")
+                    Toggle("随机精度", isOn: $draft.jitterAccuracy)
+                    if draft.jitterAccuracy {
+                        field("精度最小", text: $draft.accuracyMin, keyboard: .numbersAndPunctuation)
+                        field("精度最大", text: $draft.accuracyMax, keyboard: .numbersAndPunctuation)
                     }
-                    Toggle("随机高度", isOn: $model.draft.jitterAltitude)
-                    if model.draft.jitterAltitude {
-                        field("高度最小", text: $model.draft.altitudeMin, keyboard: .numbersAndPunctuation)
-                        field("高度最大", text: $model.draft.altitudeMax, keyboard: .numbersAndPunctuation)
+                    Toggle("随机高度", isOn: $draft.jitterAltitude)
+                    if draft.jitterAltitude {
+                        field("高度最小", text: $draft.altitudeMin, keyboard: .numbersAndPunctuation)
+                        field("高度最大", text: $draft.altitudeMax, keyboard: .numbersAndPunctuation)
                     }
                 } header: {
                     Text("随机偏移")
@@ -60,12 +64,12 @@ struct TargetConfigSheet: View {
                 }
 
                 Section {
-                    Picker("定位质量", selection: $model.draft.quality) {
+                    Picker("定位质量", selection: $draft.quality) {
                         ForEach(0..<9, id: \.self) { quality in
                             Text("\(quality)").tag(quality)
                         }
                     }
-                    Stepper("卫星数 \(model.draft.satellites)", value: $model.draft.satellites, in: 0...99)
+                    Stepper("卫星数 \(draft.satellites)", value: $draft.satellites, in: 0...99)
                 } header: {
                     Text("NMEA")
                 } footer: {
@@ -73,7 +77,7 @@ struct TargetConfigSheet: View {
                 }
 
                 Section {
-                    Stepper("上报周期 \(model.draft.rate) ms", value: $model.draft.rate, in: 10...5000, step: 10)
+                    Stepper("上报周期 \(draft.rate) ms", value: $draft.rate, in: 10...5000, step: 10)
                 } header: {
                     Text("上报")
                 } footer: {
@@ -90,12 +94,13 @@ struct TargetConfigSheet: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("应用") {
-                        guard model.applyDraft() else {
+                        guard CoordinateInput.parse("\(draft.latitude),\(draft.longitude)") != nil else {
                             invalidCoordinates = true
                             return
                         }
+                        model.draft = draft
+                        model.applyDraft()
                         model.targetSelected = true
-                        applied = true
                         dismiss()
                     }
                     .accessibilityIdentifier("config.apply")
@@ -103,12 +108,8 @@ struct TargetConfigSheet: View {
             }
         }
         .presentationDetents([.large])
-        .onAppear { if original == nil { original = model.draft } }
-        .onChange(of: model.draft.latitude) { _ in invalidCoordinates = false }
-        .onChange(of: model.draft.longitude) { _ in invalidCoordinates = false }
-        .onDisappear {
-            if !applied, let original { model.draft = original }
-        }
+        .onChange(of: draft.latitude) { _ in invalidCoordinates = false }
+        .onChange(of: draft.longitude) { _ in invalidCoordinates = false }
     }
 
     private func field(_ title: String, text: Binding<String>,
@@ -118,7 +119,7 @@ struct TargetConfigSheet: View {
                 .keyboardType(keyboard)
                 .multilineTextAlignment(.trailing)
                 .font(.body.monospacedDigit())
-                .accessibilityLabel(title)
+                .accessibilityIdentifier("config.field.\(title)")
         }
     }
 }

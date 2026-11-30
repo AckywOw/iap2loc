@@ -116,7 +116,7 @@ final class AppModel: ObservableObject {
     @Published var mapRecenterToken = 0
 
     @Published var endpointAvailable = VirtualAccessory.isAvailable
-    @Published var endpointDiagnostics = VirtualAccessory.diagnostics
+    @Published var endpointDiagnostics = "正在读取端点诊断…"
     @Published var placeQuery = ""
     @Published var places: [Place] = []
     @Published var searching = false
@@ -218,6 +218,7 @@ final class AppModel: ObservableObject {
 
         // Resolve the private client off the main thread: sharedClient opens the XPC connection.
         DispatchQueue.global(qos: .utility).async { VirtualAccessory.warmUp() }
+        loadEndpointDiagnostics()
 
         Log.info("iap2loc iOS \(Self.version) 启动")
         Log.info("虚拟配件端点：\(endpointAvailable ? "可用" : "不可用（\(VirtualAccessory.loadError ?? "未知原因")）")")
@@ -324,6 +325,8 @@ final class AppModel: ObservableObject {
             return false
         }
 
+        // An explicit edit supersedes an outstanding "use current location" request.
+        awaitingDeviceLocation = false
         var update = TargetUpdate()
         update.mode = draft.mode
         // Everything inside the app is WGS-84; the map boundary (MapDatum) converts to and from
@@ -524,7 +527,16 @@ final class AppModel: ObservableObject {
 
     func refreshIdentity() {
         identity.refresh()
-        endpointDiagnostics = VirtualAccessory.diagnostics
+        loadEndpointDiagnostics()
+    }
+
+    /// Diagnostics resolves sharedClient too; reading it on the main actor would undo the
+    /// background warm-up above and make the first map frame wait for the private XPC client.
+    private func loadEndpointDiagnostics() {
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            let text = VirtualAccessory.diagnostics
+            Task { @MainActor [weak self] in self?.endpointDiagnostics = text }
+        }
     }
 
     /// Called after a successful import. A session that started without material cannot

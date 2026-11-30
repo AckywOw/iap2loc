@@ -113,10 +113,12 @@ struct ControlPanel: View {
 
             VStack(alignment: .leading, spacing: 3) {
                 Text(targetTitle)
+                    .accessibilityIdentifier("console.target.title")
                     .font(.headline)
                     .foregroundStyle(AppTheme.text)
                     .lineLimit(typeSize.isAccessibilitySize ? 2 : 1)
                 Text(targetDetail)
+                    .accessibilityIdentifier("console.target.coordinates")
                     .font(.footnote)
                     .monospacedDigit()
                     .foregroundStyle(AppTheme.secondary)
@@ -201,6 +203,7 @@ struct ControlPanel: View {
             Button { model.stopLocation() } label: {
                 Label("停止定位", systemImage: "stop.fill")
                     .font(.headline)
+                    .foregroundStyle(AppTheme.background)
                     .frame(maxWidth: .infinity, minHeight: 32)
             }
             .locationActionStyle(destructive: true)
@@ -216,6 +219,7 @@ struct ControlPanel: View {
             } label: {
                 Label(model.locationState.isFailed ? "重新连接" : "启动定位", systemImage: "play.fill")
                     .font(.headline)
+                    .foregroundStyle(model.targetSelected ? AppTheme.background : AppTheme.secondary)
                     .frame(maxWidth: .infinity, minHeight: 32)
             }
             .locationActionStyle()
@@ -319,8 +323,8 @@ struct ControlPanel: View {
                 .font(.caption)
                 .foregroundStyle(AppTheme.secondary)
                 .frame(maxWidth: .infinity, alignment: .leading)
-        } else if case let .failed(message) = model.locationState {
-            Text(message)
+        } else if case .failed = model.locationState {
+            Text("连接未完成，轻点左上角状态查看原因。")
                 .font(.caption)
                 .foregroundStyle(AppTheme.warning)
                 .lineLimit(2)

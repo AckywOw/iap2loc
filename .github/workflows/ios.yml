@@ -123,6 +123,7 @@ jobs:
             CODE_SIGNING_ALLOWED=NO build -quiet 2>&1 | tee "$RUNNER_TEMP/legacy-build.log"
 
       - name: Unit tests
+        id: units
         working-directory: ios
         run: |
           set -o pipefail
@@ -145,6 +146,7 @@ jobs:
             CODE_SIGNING_ALLOWED=NO test 2>&1 | tee "$RUNNER_TEMP/glass-test.log"
 
       - name: UI tests on compact legacy iPhone
+        if: ${{ !cancelled() && steps.units.outcome == 'success' }}
         working-directory: ios
         run: |
           set -o pipefail

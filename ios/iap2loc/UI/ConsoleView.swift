@@ -14,6 +14,8 @@ struct ConsoleView: View {
     @State private var showFavoritePrompt = false
     @State private var favoriteName = ""
     @State private var panelExpanded = false
+    @State private var mapViewport: CGRect?
+    @State private var mapChromeRegions: [CGRect] = []
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -23,6 +25,7 @@ struct ConsoleView: View {
                 .ignoresSafeArea()
 
             GeometryReader { geometry in
+              Group {
                 if verticalSizeClass == .compact {
                     HStack(alignment: .top, spacing: 16) {
                         VStack(spacing: 10) {
@@ -45,9 +48,13 @@ struct ConsoleView: View {
                     .padding(.horizontal, 12)
                     .padding(.vertical, 6)
                 }
+              }
+              .onAppear { mapViewport = geometry.frame(in: .global) }
+              .onChange(of: geometry.frame(in: .global)) { mapViewport = $0 }
             }
         }
         .background(AppTheme.background)
+        .onPreferenceChange(MapChromePreference.self) { mapChromeRegions = $0 }
         .sheet(isPresented: $showSearch) {
             PlaceSearchSheet(model: model)
         }
@@ -81,6 +88,7 @@ struct ConsoleView: View {
                      onConfig: { showConfig = true }, onRoute: { showRoute = true },
                      onFavorite: { favoriteName = ""; showFavoritePrompt = true },
                      onClear: { model.clearTarget() })
+            .mapChromeRegion()
     }
 
     // MARK: - Map
@@ -98,6 +106,9 @@ struct ConsoleView: View {
             mode: model.draft.mode,
             showsTarget: model.targetSelected,
             recenterToken: model.mapRecenterToken,
+            allowsSelection: !(showSearch || showConnection || showConfig || showRoute || showFavoritePrompt),
+            selectionBounds: mapViewport,
+            excludedRegions: mapChromeRegions,
             onTap: { coordinate in
                 if model.draft.mode == .path {
                     model.addRoutePoint(fromMap: coordinate.latitude, longitude: coordinate.longitude)
@@ -141,6 +152,7 @@ struct ConsoleView: View {
                 searchBar
             }
         }
+        .mapChromeRegion()
     }
 
     private var statusCapsule: some View {
@@ -167,6 +179,7 @@ struct ConsoleView: View {
             .padding(.horizontal, 13)
             .padding(.vertical, 7)
             .frame(minHeight: 44)
+            .contentShape(Capsule())
             .liquidGlass(in: Capsule(), interactive: true)
         }
         .buttonStyle(.plain)
@@ -202,6 +215,7 @@ struct ConsoleView: View {
                 .padding(.horizontal, 15)
                 .padding(.vertical, 12)
                 .frame(minHeight: 44)
+                .contentShape(Capsule())
                 .liquidGlass(in: Capsule(), interactive: true)
             }
             .buttonStyle(.plain)
@@ -223,6 +237,7 @@ struct ConsoleView: View {
                 .font(.system(size: 15, weight: .semibold))
                 .foregroundStyle(AppTheme.text)
                 .frame(width: 44, height: 44)
+                .contentShape(Circle())
                 .liquidGlass(in: Circle(), interactive: true)
         }
         .buttonStyle(.plain)
@@ -242,6 +257,7 @@ struct ConsoleView: View {
                     .font(.system(size: 17, weight: .semibold))
                     .foregroundStyle(AppTheme.text)
                     .frame(width: 44, height: 44)
+                    .contentShape(Circle())
                     .liquidGlass(in: Circle(), interactive: true)
             }
             .buttonStyle(.plain)
@@ -255,6 +271,7 @@ struct ConsoleView: View {
                     .font(.system(size: 16, weight: .semibold))
                     .foregroundStyle(AppTheme.accent)
                     .frame(width: 44, height: 44)
+                    .contentShape(Circle())
                     .liquidGlass(in: Circle(), interactive: true)
             }
             .buttonStyle(.plain)
@@ -262,6 +279,23 @@ struct ConsoleView: View {
             .accessibilityIdentifier("console.device")
           }
         }
+        .mapChromeRegion()
+    }
+}
+
+private struct MapChromePreference: PreferenceKey {
+    static let defaultValue: [CGRect] = []
+    static func reduce(value: inout [CGRect], nextValue: () -> [CGRect]) {
+        value.append(contentsOf: nextValue())
+    }
+}
+
+private extension View {
+    func mapChromeRegion() -> some View {
+        background(GeometryReader { geometry in
+            Color.clear.preference(key: MapChromePreference.self, value: [geometry.frame(in: .global)])
+                .allowsHitTesting(false)
+        })
     }
 }
 

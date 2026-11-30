@@ -117,9 +117,12 @@ final class InterfaceTests: XCTestCase {
 
         // Clearing the target must disable the primary action and show the empty state.
         app.buttons["console.search.clear"].tap()
-        XCTAssertTrue(app.staticTexts["未选择位置"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["console.target.title"].waitForExistence(timeout: 5))
+        XCTAssertEqual(app.staticTexts["console.target.title"].label, "未选择位置")
         XCTAssertTrue(app.buttons["console.start"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["console.start"].isEnabled)
+        XCTAssertFalse(app.buttons["console.search.clear"].exists)
+        capture("19-target-cleared")
     }
 
     /// Exercise the genuine unsupported-endpoint response. Never turn an unavailable endpoint into
@@ -135,7 +138,9 @@ final class InterfaceTests: XCTestCase {
         capture("07-endpoint-unavailable")
         app.buttons["console.status"].tap()
         XCTAssertTrue(app.navigationBars["定位状态"].waitForExistence(timeout: 5))
-        reveal(app.staticTexts["端点不可用"])
+        let connection = app.descendants(matching: .any).matching(identifier: "connection.link").firstMatch
+        XCTAssertTrue(connection.waitForExistence(timeout: 5))
+        XCTAssertEqual(connection.value as? String, "端点不可用")
         capture("08-connection-sheet")
     }
 
@@ -145,7 +150,7 @@ final class InterfaceTests: XCTestCase {
         let config = app.buttons["console.config"]
         revealPanelAction(config)
         config.tap()
-        let latitude = app.textFields["纬度"]
+        let latitude = app.textFields["config.field.纬度"]
         XCTAssertTrue(latitude.waitForExistence(timeout: 5))
         let original = latitude.value as? String ?? ""
         latitude.tap()

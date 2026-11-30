@@ -11,6 +11,10 @@ struct MapPicker: UIViewRepresentable {
     var showsTarget = true
     /// Increment to ask the map to centre on the target again.
     var recenterToken: Int
+    /// SwiftUI glass surfaces render above the map. Never treat their touches as map selection.
+    var allowsSelection = true
+    var selectionBounds: CGRect?
+    var excludedRegions: [CGRect] = []
     var onTap: (CLLocationCoordinate2D) -> Void
     var onLongPress: (CLLocationCoordinate2D) -> Void
 
@@ -30,10 +34,13 @@ struct MapPicker: UIViewRepresentable {
 
         let tap = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.handleTap(_:)))
         tap.numberOfTapsRequired = 1
+        tap.delegate = context.coordinator
+        tap.cancelsTouchesInView = false
         map.addGestureRecognizer(tap)
 
         let press = UILongPressGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.handleLongPress(_:)))
         press.minimumPressDuration = 0.5
+        press.delegate = context.coordinator
         map.addGestureRecognizer(press)
 
         context.coordinator.mapView = map
@@ -44,6 +51,7 @@ struct MapPicker: UIViewRepresentable {
 
     func updateUIView(_ mapView: MKMapView, context: Context) {
         context.coordinator.parent = self
+        mapView.isUserInteractionEnabled = allowsSelection
 
         if context.coordinator.lastRecenterToken != recenterToken {
             context.coordinator.lastRecenterToken = recenterToken
@@ -55,7 +63,7 @@ struct MapPicker: UIViewRepresentable {
                                     showsTarget: showsTarget)
     }
 
-    final class Coordinator: NSObject, MKMapViewDelegate {
+    final class Coordinator: NSObject, MKMapViewDelegate, UIGestureRecognizerDelegate {
         var parent: MapPicker
         weak var mapView: MKMapView?
         var lastRecenterToken = 0
@@ -68,14 +76,26 @@ struct MapPicker: UIViewRepresentable {
             self.parent = parent
         }
 
+        private func canSelect(at point: CGPoint) -> Bool {
+            parent.allowsSelection && (parent.selectionBounds?.contains(point) ?? false) &&
+                !parent.excludedRegions.contains { $0.contains(point) }
+        }
+
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+            guard let window = mapView?.window else { return false }
+            return canSelect(at: touch.location(in: window))
+        }
+
         @objc func handleTap(_ recognizer: UITapGestureRecognizer) {
-            guard let mapView, recognizer.state == .ended else { return }
+            guard let mapView, let window = mapView.window, recognizer.state == .ended,
+                  canSelect(at: recognizer.location(in: window)) else { return }
             let point = recognizer.location(in: mapView)
             parent.onTap(mapView.convert(point, toCoordinateFrom: mapView))
         }
 
         @objc func handleLongPress(_ recognizer: UILongPressGestureRecognizer) {
-            guard let mapView, recognizer.state == .began else { return }
+            guard let mapView, let window = mapView.window, recognizer.state == .began,
+                  canSelect(at: recognizer.location(in: window)) else { return }
             let point = recognizer.location(in: mapView)
             parent.onLongPress(mapView.convert(point, toCoordinateFrom: mapView))
         }
@@ -132,6 +152,7 @@ struct MapPicker: UIViewRepresentable {
             view.annotation = annotation
             view.canShowCallout = false
             view.accessibilityLabel = annotation.title ?? "目标位置"
+            view.accessibilityIdentifier = "console.target.marker"
             return view
         }
     }
