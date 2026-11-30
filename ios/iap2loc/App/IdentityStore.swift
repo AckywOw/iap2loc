@@ -26,6 +26,12 @@ final class IdentityStore: ObservableObject, IdentityProvider {
 
     var isComplete: Bool { hasKey && hasCertificate }
 
+    func hasValidCredentials(at now: Date = Date()) -> Bool {
+        isComplete && reportError == nil && report?.keyMatchesCertificate == true &&
+            report?.certificates.isEmpty == false &&
+            report?.certificates.allSatisfy { $0.isValid(at: now) } == true
+    }
+
     var missingFile: String? {
         if hasKey && !hasCertificate { return MfiSigner.certificateFile }
         if hasCertificate && !hasKey { return MfiSigner.keyFile }

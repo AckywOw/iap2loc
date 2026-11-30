@@ -17,7 +17,10 @@ final class AppSettings: ObservableObject {
         static let disclaimerAccepted = "disclaimerAccepted"
     }
 
-    private let store = UserDefaults.standard
+    private let store: UserDefaults
+
+    @Published var appearance: AppAppearance { didSet { store.set(appearance.rawValue, forKey: "appearance") } }
+    @Published var liveActivities: Bool { didSet { store.set(liveActivities, forKey: "liveActivities") } }
 
     @Published var verboseLog: Bool {
         didSet {
@@ -71,7 +74,10 @@ final class AppSettings: ObservableObject {
         didSet { store.set(disclaimerAccepted, forKey: Key.disclaimerAccepted) }
     }
 
-    init() {
+    init(store: UserDefaults = .standard) {
+        self.store = store
+        appearance = AppAppearance(rawValue: store.string(forKey: "appearance") ?? "system") ?? .system
+        liveActivities = store.object(forKey: "liveActivities") as? Bool ?? true
         verboseLog = store.bool(forKey: Key.verbose)
         // Off by default: the link's detect() owns the marker exchange (doc §13.2).
         endpointProbe = store.object(forKey: Key.probe) as? Bool ?? false

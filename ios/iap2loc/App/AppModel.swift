@@ -97,6 +97,12 @@ final class AppModel: ObservableObject {
     let manager: SessionManager
     let reporter: LocationReporter
     /// Owns the virtual accessory lifecycle. The UI only ever asks it to start or stop a location.
+    let statusStore = LocationStatusStore()
+    private let liveActivity = LocationLiveActivityController()
+    private var connectionBeganAt: Date?
+    private var authenticationRejected = false
+    private var wasConnected = false
+    private var sceneActive = false
     let accessory: AccessoryCoordinator
 
     @Published var draft = TargetDraft()
@@ -152,21 +158,22 @@ final class AppModel: ObservableObject {
         MapDatum.map(targetPoint)
     }
 
-    /// How far the phone's own fix is from the target. CoreLocation reports GCJ-02 in China, so the
-    /// comparison happens in that datum; mixing the two would show a constant ~500 m error.
+    /// Compare target and unmodified system observation in the same WGS-84 coordinate space.
     var distanceToDevice: Double? {
-        guard let location = reporter.lastLocation else { return nil }
-        let shown = Gcj02.fromWgs(targetPoint)
-        return Geo.distance(shown, GeoPoint(location.coordinate.latitude, location.coordinate.longitude))
+        guard let fix = reportedLocation else { return nil }
+        return Geo.distance(targetPoint, fix.point)
     }
 
     var identityWarning: String? { identity.warning }
 
+    var locationStatus: LocationStatus { statusStore.snapshot.status }
+    var reportedLocation: ReportedLocation? {
+        guard let fix = reporter.fix, fix.isVisible(at: Date()) else { return nil }
+        return fix
+    }
     var verificationText: String {
-        guard let produced = reporter.producedByAccessory else {
-            return "等待定位数据…"
-        }
-        return produced ? "系统当前定位来自本配件" : "系统当前定位不是本配件"
+        guard let fix = reporter.fix, fix.isReliable(at: Date()) else { return "等待有效系统定位" }
+        return fix.producedByAccessory == true ? "系统定位来自配件" : "系统定位来源不是配件"
     }
 
     init() {
@@ -201,6 +208,22 @@ final class AppModel: ObservableObject {
             .sink { [weak self] _ in self?.objectWillChange.send() }
             .store(in: &cancellables)
 
+        for publisher in [settings.objectWillChange.eraseToAnyPublisher(),
+                          identity.objectWillChange.eraseToAnyPublisher(),
+                          reporter.objectWillChange.eraseToAnyPublisher()] {
+            publisher.receive(on: RunLoop.main).sink { [weak self] _ in
+                self?.updateLocationStatus()
+                self?.objectWillChange.send()
+            }.store(in: &cancellables)
+        }
+        accessory.objectWillChange.receive(on: RunLoop.main).sink { [weak self] _ in
+            self?.updateLocationStatus()
+        }.store(in: &cancellables)
+        statusStore.$snapshot.dropFirst().receive(on: RunLoop.main).sink { [weak self] _ in
+            guard let self else { return }
+            self.objectWillChange.send()
+        }.store(in: &cancellables)
+
         settings.$keepAlive.dropFirst().sink { [weak self] enabled in
             guard let self else { return }
             if enabled && self.accessory.isLocationDesired { self.reporter.start() }
@@ -222,6 +245,7 @@ final class AppModel: ObservableObject {
 
         Log.info("iap2loc iOS \(Self.version) 启动")
         Log.info("虚拟配件端点：\(endpointAvailable ? "可用" : "不可用（\(VirtualAccessory.loadError ?? "未知原因")）")")
+        updateLocationStatus()
         startRefresh()
 
     }
@@ -248,7 +272,8 @@ final class AppModel: ObservableObject {
         target = manager.target.snapshot()
         sessions = manager.list().map(SessionSnapshot.init)
 
-        if awaitingDeviceLocation, let location = reporter.lastLocation {
+        if awaitingDeviceLocation, let fix = reportedLocation {
+            let location = CLLocation(latitude: fix.latitude, longitude: fix.longitude)
             awaitingDeviceLocation = false
             let point = MapDatum.wgs(fromDevice: location)
             setPoint(latitude: point.latitude, longitude: point.longitude, name: "当前位置")
@@ -259,7 +284,8 @@ final class AppModel: ObservableObject {
         }
 
         // Start at the phone's own position, the way the Android build does, until the user moves it.
-        if !homeApplied, !userMovedTarget, let location = reporter.lastLocation {
+        if !homeApplied, !userMovedTarget, let fix = reportedLocation {
+            let location = CLLocation(latitude: fix.latitude, longitude: fix.longitude)
             homeApplied = true
             let home = MapDatum.wgs(fromDevice: location)
             draft.latitude = String(format: "%.6f", home.latitude)
@@ -271,6 +297,27 @@ final class AppModel: ObservableObject {
         }
 
         accessory.refresh(snapshots: sessions)
+        updateLocationStatus()
+    }
+
+    private func updateLocationStatus() {
+        let connected = accessoryState.isReady && accessory.isLocationDesired
+        if connected && !wasConnected { connectionBeganAt = Date() }
+        if !connected { connectionBeganAt = nil }
+        wasConnected = connected
+        if sessions.contains(where: { $0.authenticationFailed }) { authenticationRejected = true }
+        statusStore.update(LocationStatusInput(credentialsValid: identity.hasValidCredentials(),
+                         authenticationRejected: authenticationRejected, connected: connected,
+                         running: locationState == .running, fix: reporter.fix, connectionBeganAt: connectionBeganAt))
+        liveActivity.synchronize(statusStore.snapshot, desired: accessory.isLocationDesired,
+                                 enabled: settings.liveActivities, foreground: sceneActive)
+    }
+
+    func setSceneActive(_ active: Bool) {
+        sceneActive = active
+        reporter.setForegroundMonitoring(active)
+        if active { identity.refresh() }
+        updateLocationStatus()
     }
 
     // MARK: - Location lifecycle
@@ -280,18 +327,28 @@ final class AppModel: ObservableObject {
             showToast("请先在地图上选择目标位置")
             return
         }
+        authenticationRejected = false
+        if endpointAvailable && reporter.status == .notDetermined { reporter.requestPermission() }
+        connectionBeganAt = nil
+        wasConnected = false
         accessory.startLocation(rate: draft.rate)
+        updateLocationStatus()
+        liveActivity.begin(statusStore.snapshot, desired: accessory.isLocationDesired, enabled: settings.liveActivities, foreground: sceneActive)
         refreshLater()
     }
 
     func stopLocation() {
         accessory.stopLocation()
+        updateLocationStatus()
         refreshLater()
     }
 
     func retryAccessory() {
         guard targetSelected else { showToast("请先在地图上选择目标位置"); return }
+        authenticationRejected = false
         accessory.retryNow(rate: draft.rate)
+        updateLocationStatus()
+        liveActivity.begin(statusStore.snapshot, desired: accessory.isLocationDesired, enabled: settings.liveActivities, foreground: sceneActive)
         refreshLater()
     }
 
@@ -329,8 +386,7 @@ final class AppModel: ObservableObject {
         awaitingDeviceLocation = false
         var update = TargetUpdate()
         update.mode = draft.mode
-        // Everything inside the app is WGS-84; the map boundary (MapDatum) converts to and from
-        // GCJ-02. Converting here as well would shift a mainland target twice.
+        // Native MapKit, Core Location and internal targets share the public WGS-84 contract.
         let point = GeoPoint(latitude, longitude)
         update.latitude = point.latitude
         update.longitude = point.longitude
@@ -360,7 +416,7 @@ final class AppModel: ObservableObject {
         return true
     }
 
-    /// A tap on the map: the coordinate is GCJ-02 there, the target has to be WGS-84.
+    /// Preserve native map coordinates at the WGS-84 boundary.
     func setPoint(fromMap latitude: Double, longitude: Double) {
         let point = MapDatum.wgs(fromMap: latitude, longitude)
         setPoint(latitude: point.latitude, longitude: point.longitude)
@@ -390,19 +446,19 @@ final class AppModel: ObservableObject {
         userMovedTarget = true
         targetSelected = false
         targetName = nil
+        updateLocationStatus()
         Log.info("已清除目标位置")
     }
 
-    /// "Use where I am": the phone's fix is GCJ-02 in China, the target is stored as WGS-84.
+    /// Only this explicit action copies the observed system fix to the editable target.
     func useDeviceLocation() {
-        guard let location = reporter.lastLocation else {
+        guard let fix = reportedLocation else {
             awaitingDeviceLocation = true
             reporter.requestFix()
             showToast(reporter.detail ?? "正在获取系统定位…")
             return
         }
-        let point = MapDatum.wgs(fromDevice: location)
-        setPoint(latitude: point.latitude, longitude: point.longitude, name: "当前位置")
+        setPoint(latitude: fix.latitude, longitude: fix.longitude, name: "当前位置")
         mapRecenterToken += 1
     }
 
@@ -542,6 +598,7 @@ final class AppModel: ObservableObject {
     /// Called after a successful import. A session that started without material cannot
     /// authenticate, so it is rebuilt here instead of waiting for a manual restart.
     func applyImportedIdentity() {
+        authenticationRejected = false
         IdentitySource.prime()
         refreshIdentity()
         accessory.restartAfterIdentityChange()

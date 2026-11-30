@@ -21,6 +21,7 @@ targets:
     type: application
     platform: iOS
     sources:
+      - path: Shared
       - path: iap2loc
         excludes:
           - "Info.plist"
@@ -47,10 +48,40 @@ targets:
         Debug:
           ENABLE_TESTABILITY: YES
     dependencies:
+      - target: LocationActivityExtension
+        embed: true
+      - sdk: ActivityKit.framework
+        weak: true
       - sdk: Security.framework
       - sdk: MapKit.framework
       - sdk: CoreLocation.framework
       - sdk: CryptoKit.framework
+
+  LocationActivityExtension:
+    type: app-extension
+    platform: iOS
+    deploymentTarget: "16.2"
+    sources:
+      - path: LocationActivity
+        excludes: [Info.plist]
+      - path: Shared
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.d1ngtalk.iap2loc.activity
+        PRODUCT_NAME: LocationActivityExtension
+        INFOPLIST_FILE: LocationActivity/Info.plist
+        GENERATE_INFOPLIST_FILE: NO
+        IPHONEOS_DEPLOYMENT_TARGET: "16.2"
+        MARKETING_VERSION: "0.1.0"
+        CURRENT_PROJECT_VERSION: "1"
+        CODE_SIGNING_ALLOWED: NO
+        APPLICATION_EXTENSION_API_ONLY: YES
+        SKIP_INSTALL: YES
+        TARGETED_DEVICE_FAMILY: "1,2"
+    dependencies:
+      - sdk: ActivityKit.framework
+      - sdk: WidgetKit.framework
+      - sdk: SwiftUI.framework
 
   iap2locTests:
     type: bundle.unit-test
