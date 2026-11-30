@@ -43,7 +43,7 @@ struct ConsoleView: View {
                         header
                         Spacer(minLength: 0)
                         HStack { Spacer(); mapButtons }
-                        panel(maxHeight: max(220, min(geometry.size.height * 0.62, geometry.size.height - 280)))
+                        panel(maxHeight: max(220, min(geometry.size.height * 0.72, geometry.size.height - 170)))
                     }
                     .padding(.horizontal, 12)
                     .padding(.vertical, 6)
@@ -102,9 +102,10 @@ struct ConsoleView: View {
     private var map: some View {
         MapPicker(
             target: MapDatum.map(displayedTarget),
-            route: model.targetSelected ? model.route.map { MapDatum.map($0.point) } : [],
+            route: model.targetSelected && model.draft.mode == .path ? model.route.map { MapDatum.map($0.point) } : [],
             mode: model.draft.mode,
             showsTarget: model.targetSelected,
+            reportedLocation: model.reportedLocation,
             recenterToken: model.mapRecenterToken,
             allowsSelection: !(showSearch || showConnection || showConfig || showRoute || showFavoritePrompt),
             selectionBounds: mapViewport,
@@ -150,6 +151,14 @@ struct ConsoleView: View {
                     circleButton("gearshape", label: "设置", identifier: "console.settings") { tab = 2 }
                 }
                 searchBar
+                HStack(spacing: 12) {
+                    Label("目标", systemImage: "scope").foregroundStyle(AppTheme.accent)
+                    Label("系统定位", systemImage: "circle.inset.filled").foregroundStyle(Color.blue)
+                }
+                .font(.caption2.weight(.medium))
+                .padding(.horizontal, 10).padding(.vertical, 6)
+                .liquidGlass(in: Capsule())
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
         .mapChromeRegion()
@@ -160,10 +169,10 @@ struct ConsoleView: View {
             showConnection = true
         } label: {
             HStack(spacing: 7) {
-                Circle()
-                    .fill(statusColor)
-                    .frame(width: 8, height: 8)
-                Text(model.locationState.title)
+                Image(systemName: model.locationStatus.symbol)
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(statusColor)
+                Text(model.locationStatus.title)
                     .font(.footnote.weight(.semibold))
                     .foregroundStyle(AppTheme.text)
                 if model.locationState == .preparing || model.locationState == .stopping {
@@ -184,16 +193,16 @@ struct ConsoleView: View {
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("console.status")
-        .accessibilityLabel("定位状态：\(model.locationState.title)")
+        .accessibilityLabel("定位状态：\(model.locationStatus.title)")
         .accessibilityHint("查看配件连接与诊断")
     }
 
     private var statusColor: Color {
-        switch model.locationState {
-        case .running: return AppTheme.success
-        case .preparing, .stopping: return AppTheme.warning
-        case .failed: return AppTheme.error
-        case .idle: return AppTheme.secondary
+        switch model.locationStatus {
+        case .effective: return AppTheme.success
+        case .ineffective: return AppTheme.warning
+        case .unauthenticated: return AppTheme.error
+        case .stopped: return AppTheme.secondary
         }
     }
 

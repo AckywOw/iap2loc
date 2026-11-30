@@ -12,10 +12,12 @@ struct ConnectionSheet: View {
         NavigationStack {
             List {
                 Section {
-                    LabeledContent("定位") {
-                        StatusPill(text: model.locationState.title, color: locationColor,
-                                   symbol: model.locationState == .running ? "location.fill" : nil)
+                    LabeledContent("当前状态") {
+                        StatusPill(text: model.locationStatus.title, color: locationColor,
+                                   symbol: model.locationStatus.symbol)
                     }
+                    LabeledContent("运行", value: model.locationState.title)
+                    LabeledContent("坐标策略", value: MapDatum.policyDescription)
                     LabeledContent("系统采纳") {
                         Text(model.verificationText)
                             .font(.footnote)
@@ -28,7 +30,7 @@ struct ConnectionSheet: View {
                 } header: {
                     Text("定位状态")
                 } footer: {
-                    Text("配件连接成功后还需等待系统订阅。只有实际开始发送定位数据才显示「定位中」；系统是否采纳需单独验证。")
+                    Text("配件已连接并运行，且有效系统定位来自配件时显示「已生效」。")
                 }
 
                 Section {
@@ -124,11 +126,11 @@ struct ConnectionSheet: View {
     }
 
     private var locationColor: Color {
-        switch model.locationState {
-        case .running: return AppTheme.success
-        case .preparing, .stopping: return AppTheme.warning
-        case .failed: return AppTheme.error
-        case .idle: return AppTheme.secondary
+        switch model.locationStatus {
+        case .effective: return AppTheme.success
+        case .ineffective: return AppTheme.warning
+        case .unauthenticated: return AppTheme.error
+        case .stopped: return AppTheme.secondary
         }
     }
 
