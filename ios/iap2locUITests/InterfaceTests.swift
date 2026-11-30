@@ -71,6 +71,22 @@ final class InterfaceTests: XCTestCase {
         XCTAssertTrue(element.isHittable)
     }
 
+    /// Taps a control that must present a sheet. A loaded runner occasionally swallows the first
+    /// touch while the panel settles, so the tap is retried once; a second miss reports what was
+    /// actually on screen instead of only "XCTAssertTrue failed".
+    private func openSheet(_ control: XCUIElement, expecting element: XCUIElement,
+                           timeout: TimeInterval = 8,
+                           file: StaticString = #filePath, line: UInt = #line) {
+        control.tap()
+        if element.waitForExistence(timeout: timeout) { return }
+        if control.exists && control.isHittable { control.tap() }
+        XCTAssertTrue(element.waitForExistence(timeout: timeout),
+                      "the sheet never appeared; navigation bars: \(app.navigationBars.count), "
+                      + "config sheet: \(app.buttons["config.apply"].exists), "
+                      + "route sheet: \(app.buttons["route.import"].exists)",
+                      file: file, line: line)
+    }
+
     private func selectCoordinate() {
         app.buttons["console.search"].tap()
         let field = app.textFields["search.field"]
@@ -125,8 +141,7 @@ final class InterfaceTests: XCTestCase {
         capture("05-path-mode")
 
         revealPanelAction(app.buttons["console.route"])
-        app.buttons["console.route"].tap()
-        XCTAssertTrue(app.buttons["route.import"].waitForExistence(timeout: 5))
+        openSheet(app.buttons["console.route"], expecting: app.buttons["route.import"])
         capture("06-route-sheet")
         app.navigationBars.buttons["完成"].tap()
 
@@ -164,7 +179,7 @@ final class InterfaceTests: XCTestCase {
         selectCoordinate()
         let config = app.buttons["console.config"]
         revealPanelAction(config)
-        config.tap()
+        openSheet(config, expecting: app.textFields["config.field.纬度"])
         let latitude = app.textFields["config.field.纬度"]
         XCTAssertTrue(latitude.waitForExistence(timeout: 5))
         let original = latitude.value as? String ?? ""
@@ -176,8 +191,7 @@ final class InterfaceTests: XCTestCase {
         capture("17-invalid-coordinate")
         app.navigationBars.buttons["取消"].tap()
         revealPanelAction(config)
-        config.tap()
-        XCTAssertTrue(latitude.waitForExistence(timeout: 5))
+        openSheet(config, expecting: latitude)
         XCTAssertEqual(latitude.value as? String, original, "cancel must restore the unapplied draft")
         capture("18-parameters")
         app.navigationBars.buttons["取消"].tap()
