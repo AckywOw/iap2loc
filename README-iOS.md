@@ -33,7 +33,7 @@ brew install xcodegen
 open ios/iap2loc.xcodeproj
 ```
 
-要求 Xcode 15+（iOS 16.0 部署目标）。真机运行需要在 Xcode 里选择自己的 Team 并修改 Bundle Identifier。
+要求 Xcode 15+（iOS 16.0 部署目标）。用 Xcode 26 / iOS 26 SDK 构建时会自动启用 `glassEffect`，旧 SDK 回退到系统材质，最低系统版本不变。真机运行需要在 Xcode 里选择自己的 Team 并修改 Bundle Identifier。
 
 ### 从 GitHub Actions 获取 IPA
 
