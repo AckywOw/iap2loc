@@ -52,7 +52,7 @@ jobs:
 
   compatibility:
     name: Compile older SDK fallback
-    runs-on: macos-15
+    runs-on: macos-15-intel
     timeout-minutes: 15
     env:
       DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
@@ -68,7 +68,7 @@ jobs:
   tests:
     name: Test ${{ matrix.device }}
     needs: vectors
-    runs-on: macos-15
+    runs-on: macos-15-intel
     timeout-minutes: 25
     strategy:
       fail-fast: false
@@ -133,7 +133,7 @@ jobs:
   package:
     name: Build and verify unsigned IPA
     needs: [tests, compatibility]
-    runs-on: macos-15
+    runs-on: macos-15-intel
     timeout-minutes: 15
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.2.app/Contents/Developer
