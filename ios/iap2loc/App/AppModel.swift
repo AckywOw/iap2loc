@@ -539,6 +539,16 @@ final class AppModel: ObservableObject {
         endpointDiagnostics = VirtualAccessory.diagnostics
     }
 
+    /// Called after a successful import. A session that started without material cannot
+    /// authenticate, so it is rebuilt here: the silent flow has no "restart" button to find.
+    func applyImportedIdentity() {
+        IdentitySource.prime()
+        refreshIdentity()
+        guard let session = primarySession, !session.hasIdentity else { return }
+        manager.stopAll()
+        startSession()
+    }
+
     // MARK: - Helpers
 
     private func optional(_ text: String) -> Double? {

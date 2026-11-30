@@ -34,6 +34,9 @@ struct SettingsView: View {
                     if outcome.certificateImported { parts.append("证书已导入") }
                     parts.append(contentsOf: outcome.problems)
                     importMessage = parts.isEmpty ? "没有可导入的文件" : parts.joined(separator: "\n")
+                    if outcome.keyImported || outcome.certificateImported {
+                        model.applyImportedIdentity()
+                    }
                 case let .failure(error):
                     importMessage = error.localizedDescription
                 }
