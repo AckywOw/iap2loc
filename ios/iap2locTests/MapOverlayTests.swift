@@ -47,6 +47,16 @@ final class MapOverlayTests: XCTestCase {
         coordinator.rebuild(on: map, target: point, route: [], mode: .point, showsTarget: true, accuracyMeters: 40)
         XCTAssertEqual(accuracyCircles(map).map(\.radius), [40])
 
+        // Geographic bounds stay the same across camera zooms; their screen projection changes.
+        let ring = accuracyCircles(map)[0]
+        map.frame = CGRect(x: 0, y: 0, width: 390, height: 600)
+        map.setRegion(MKCoordinateRegion(center: point, latitudinalMeters: 1000, longitudinalMeters: 1000), animated: false)
+        let near = map.convert(MKCoordinateRegion(ring.boundingMapRect), toRectTo: map).width
+        map.setRegion(MKCoordinateRegion(center: point, latitudinalMeters: 10000, longitudinalMeters: 10000), animated: false)
+        let far = map.convert(MKCoordinateRegion(ring.boundingMapRect), toRectTo: map).width
+        XCTAssertGreaterThan(near, far)
+        XCTAssertEqual(ring.radius, 40, accuracy: 0.001)
+
         // An unset accuracy removes the ring instead of leaving the previous radius behind.
         coordinator.rebuild(on: map, target: point, route: [], mode: .point, showsTarget: true, accuracyMeters: nil)
         XCTAssertTrue(accuracyCircles(map).isEmpty)

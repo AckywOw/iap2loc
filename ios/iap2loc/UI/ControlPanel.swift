@@ -50,7 +50,7 @@ struct ControlPanel: View {
             .accessibilityIdentifier("console.panel.details")
         } else {
             VStack(spacing: 12) {
-                VStack(spacing: 12) { summary }
+                VStack(spacing: 8) { summary }
                     .background(GeometryReader { geometry in
                         Color.clear.preference(key: CollapsedPanelHeight.self, value: geometry.size.height + 16)
                     })
@@ -105,7 +105,7 @@ struct ControlPanel: View {
             .frame(width: 36, height: 4)
             // A grabber only needs a thin grip; the full-width strip underneath keeps the drag
             // target usable without pushing the target row down the card.
-            .frame(maxWidth: .infinity, minHeight: 20)
+            .frame(maxWidth: .infinity, minHeight: 12)
             .contentShape(Rectangle())
             // A grip follows the finger, so a Button may still receive its release inside its
             // moving bounds. Exclusive recognition prevents a drag also triggering a tap.

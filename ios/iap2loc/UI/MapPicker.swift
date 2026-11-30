@@ -162,7 +162,7 @@ struct MapPicker: UIViewRepresentable {
         private func drawAccuracyCircle(on mapView: MKMapView, center: CLLocationCoordinate2D, radius: Double?) {
             mapView.removeOverlays(mapView.overlays.filter { $0 is AccuracyCircle })
             guard let radius, radius.isFinite, radius > 0, CLLocationCoordinate2DIsValid(center) else { return }
-            mapView.addOverlay(AccuracyCircle(center: center, radius: min(radius, 50_000)), level: .aboveRoads)
+            mapView.addOverlay(AccuracyCircle(center: center, radius: radius), level: .aboveRoads)
         }
 
         func updateUserLocationVisibility(on mapView: MKMapView) {
@@ -249,7 +249,7 @@ final class AccuracyCircle: MKCircle {}
 /// A reticle the size of the native blue dot. The precision ring around it is a separate geographic
 /// overlay, so the marker itself must not carry a fixed-size halo any more.
 private final class TargetAnnotationView: MKAnnotationView {
-    private static let diameter: CGFloat = 24
+    private static let diameter: CGFloat = 18
     private let ring = UIView()
     private let core = UIView()
     private let dot = UIView()
@@ -274,7 +274,7 @@ private final class TargetAnnotationView: MKAnnotationView {
         ring.isUserInteractionEnabled = false
         addSubview(ring)
 
-        let coreSize: CGFloat = 13
+        let coreSize: CGFloat = 12
         core.frame = CGRect(x: (size - coreSize) / 2, y: (size - coreSize) / 2, width: coreSize, height: coreSize)
         core.backgroundColor = UIColor(AppTheme.accent)
         core.layer.cornerRadius = coreSize / 2

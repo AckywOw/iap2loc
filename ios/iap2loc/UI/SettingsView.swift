@@ -16,14 +16,8 @@ struct SettingsView: View {
     var body: some View {
         NavigationStack {
             // A native grouped list instead of stacked custom cards: section headers, row insets and
-            // separators all follow the system. The brand block at the top replaces the old About
-            // screen and carries the running version plus the usage disclaimer.
+            // separators all follow the system. Version and usage information live at the bottom.
             List {
-                Section {
-                    BrandHeader()
-                        .listRowBackground(Color.clear)
-                        .listRowSeparator(.hidden)
-                }
 
                 Section("配件") {
                     NavigationLink {
@@ -79,6 +73,11 @@ struct SettingsView: View {
                     ShareLink(item: Log.exportText()) {
                         SettingsLinkLabel(title: "导出日志", detail: "分享完整事件记录", symbol: "square.and.arrow.up")
                     }
+                }
+                Section {
+                    BrandFooter()
+                        .listRowBackground(Color.clear)
+                        .listRowSeparator(.hidden)
                 }
             }
             .listStyle(.insetGrouped)
@@ -356,8 +355,7 @@ struct SettingsView: View {
     }
 }
 
-/// The brand block sits at the top of the settings page: icon, name, then the build that is running
-/// and what the app may be used for. The tagline moved out with the removed About screen.
+/// Bottom brand signature: the formal icon beside the name, running version and disclaimer.
 private struct BrandHeader: View {
     var body: some View {
         HStack(alignment: .center, spacing: 14) {
@@ -365,7 +363,6 @@ private struct BrandHeader: View {
                 .resizable()
                 .scaledToFit()
                 .frame(width: 60, height: 60)
-                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                 .accessibilityLabel("iap2loc 标志")
 
             VStack(alignment: .leading, spacing: 3) {
