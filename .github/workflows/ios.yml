@@ -101,20 +101,32 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          udid="$(xcrun simctl list devices available -j | python3 -c '
-          import json, sys
-          data = json.load(sys.stdin)["devices"]
-          for runtime in sorted(data, reverse=True):
-              if "iOS" not in runtime:
+          xcrun simctl list devices available -j > "$RUNNER_TEMP/simulators.json"
+          python3 - "$RUNNER_TEMP/simulators.json" "$GITHUB_OUTPUT" <<'PY'
+          import json, re, subprocess, sys
+          with open(sys.argv[1]) as source:
+              data = json.load(source)["devices"]
+          runtimes = sorted((key for key in data if "iOS" in key),
+                            key=lambda key: tuple(map(int, re.findall(r"\d+", key))), reverse=True)
+          for runtime in runtimes:
+              phones = [device for device in data[runtime]
+                        if device.get("isAvailable", True) and device["name"].startswith("iPhone")]
+              if not phones:
                   continue
-              for device in data[runtime]:
-                  if device.get("isAvailable", True) and device["name"].startswith("iPhone"):
-                      print(device["udid"])
-                      raise SystemExit
-          raise SystemExit("no iPhone simulator found")
-          ')"
-          echo "udid=$udid" >> "$GITHUB_OUTPUT"
-          echo "Using simulator $udid"
+              large = next((device for device in phones if "Pro Max" in device["name"]), phones[0])
+              compact = next((device["udid"] for device in phones if "SE (3rd generation)" in device["name"]), None)
+              if compact is None:
+                  compact = subprocess.check_output([
+                      "xcrun", "simctl", "create", "iap2loc Compact",
+                      "com.apple.CoreSimulator.SimDeviceType.iPhone-SE-3rd-generation", runtime
+                  ], text=True).strip()
+              with open(sys.argv[2], "a") as output:
+                  output.write(f"udid={large['udid']}\ncompact={compact}\n")
+              print(f"Large: {large['name']} ({large['udid']}); compact: iPhone SE ({compact})")
+              break
+          else:
+              raise SystemExit("no iPhone simulator found")
+          PY
 
       - name: Unit tests
         working-directory: ios
@@ -126,13 +138,25 @@ jobs:
             -parallel-testing-enabled NO \
             CODE_SIGNING_ALLOWED=NO test 2>&1 | tee "$RUNNER_TEMP/test.log"
 
+      - name: UI tests on compact iPhone
+        working-directory: ios
+        run: |
+          set -o pipefail
+          xcodebuild -project iap2loc.xcodeproj -scheme iap2loc -configuration Debug \
+            -destination 'id=${{ steps.simulator.outputs.compact }}' -derivedDataPath build \
+            -resultBundlePath build/CompactResults.xcresult -only-testing:iap2locUITests \
+            -parallel-testing-enabled NO \
+            CODE_SIGNING_ALLOWED=NO test 2>&1 | tee "$RUNNER_TEMP/compact-test.log"
+
       - name: Export UI screenshots
         if: always()
         working-directory: ios
         run: |
-          if [ -d build/TestResults.xcresult ]; then
-            xcrun xcresulttool export attachments --path build/TestResults.xcresult --output-path build/ui-screenshots
-          fi
+          for result in TestResults CompactResults; do
+            if [ -d "build/$result.xcresult" ]; then
+              xcrun xcresulttool export attachments --path "build/$result.xcresult" --output-path "build/ui-screenshots/$result"
+            fi
+          done
 
       - name: Upload UI screenshots
         if: always()

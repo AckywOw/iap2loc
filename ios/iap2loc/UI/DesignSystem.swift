@@ -18,7 +18,8 @@ enum AppTheme {
     static let inset: CGFloat = 20
     static let radius: CGFloat = 18
 
-    static let brandGradient = LinearGradient(colors: [blue, Color(red: 0.22, green: 0.36, blue: 1)],
+    static let brandGradient = LinearGradient(colors: [Color(red: 0.03, green: 0.43, blue: 0.96),
+                                                      Color(red: 0.22, green: 0.36, blue: 1)],
                                              startPoint: .leading, endPoint: .trailing)
 
     static func configureAppearance() {

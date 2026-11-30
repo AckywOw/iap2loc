@@ -246,7 +246,21 @@ struct ConsoleView: View {
     }
 
     private var altitudeSummary: some View {
-        MetricView(title: "海拔", value: String(format: "%.1f", model.target.resolvedAltitude ?? 0), unit: "m")
+        VStack(alignment: .leading, spacing: 12) {
+            MetricView(title: "海拔", value: String(format: "%.1f m", model.target.resolvedAltitude ?? 0))
+            Text(speedSummary)
+                .font(.caption.monospacedDigit())
+                .foregroundStyle(AppTheme.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var speedSummary: String {
+        if model.target.mode == .path {
+            return model.target.pathTimed ? "速度 · GPX 时间戳" : String(format: "设定速度 %.1f km/h", model.target.pathSpeedMps * 3.6)
+        }
+        return String(format: "设定速度 %.1f m/s", model.target.speed ?? 0)
     }
 
     private var actionDock: some View {
@@ -473,20 +487,18 @@ struct ConsoleView: View {
     }
 
     @ViewBuilder private var routeActions: some View {
-                Button {
-                    showGPX = true
-                } label: {
-                    Label("导入 GPX", systemImage: "doc.badge.plus")
-                }
-                .buttonStyle(SecondaryActionStyle())
+        Button { showGPX = true } label: {
+            Label("导入 GPX", systemImage: "doc.badge.plus")
+        }
+        .buttonStyle(SecondaryActionStyle())
 
-                Button("撤销") { model.undoRoutePoint() }
-                    .buttonStyle(SecondaryActionStyle())
-                    .disabled(model.route.isEmpty)
+        Button("撤销") { model.undoRoutePoint() }
+            .buttonStyle(SecondaryActionStyle())
+            .disabled(model.route.isEmpty)
 
-                Button("清空", role: .destructive) { model.clearRoute() }
-                    .buttonStyle(SecondaryActionStyle(destructive: true))
-                    .disabled(model.route.isEmpty)
+        Button("清空", role: .destructive) { model.clearRoute() }
+            .buttonStyle(SecondaryActionStyle(destructive: true))
+            .disabled(model.route.isEmpty)
     }
 
     // MARK: - Search
