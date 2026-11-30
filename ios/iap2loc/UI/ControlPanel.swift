@@ -81,39 +81,38 @@ struct ControlPanel: View {
     // MARK: - Handle
 
     private var handle: some View {
-        Button {
-            toggle()
-        } label: {
-            Capsule()
-                .fill(AppTheme.secondary.opacity(0.5))
-                .frame(width: 38, height: 5)
-                .frame(maxWidth: .infinity, minHeight: 44)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .highPriorityGesture(
-            DragGesture(minimumDistance: 8)
-                .onChanged { value in
-                    var transaction = Transaction()
-                    transaction.animation = nil
-                    withTransaction(transaction) {
-                        if dragStartHeight == nil { dragStartHeight = expanded ? upperHeight : collapsedHeight }
-                        dragOffset = value.translation.height
-                    }
+        let drag = DragGesture(minimumDistance: 8, coordinateSpace: .global)
+            .onChanged { value in
+                var transaction = Transaction()
+                transaction.animation = nil
+                withTransaction(transaction) {
+                    if dragStartHeight == nil { dragStartHeight = expanded ? upperHeight : collapsedHeight }
+                    dragOffset = value.translation.height
                 }
-                .onEnded { value in
-                    let initial = dragStartHeight ?? (expanded ? upperHeight : collapsedHeight)
-                    let projectedHeight = initial - value.predictedEndTranslation.height
-                    let destination = projectedHeight > (collapsedHeight + upperHeight) / 2
-                    withAnimation(reduceMotion ? nil : .interactiveSpring(response: 0.38, dampingFraction: 0.86)) {
-                        expanded = destination
-                        dragStartHeight = nil
-                        dragOffset = 0
-                    }
+            }
+            .onEnded { value in
+                let initial = dragStartHeight ?? (expanded ? upperHeight : collapsedHeight)
+                let projectedHeight = initial - value.predictedEndTranslation.height
+                let destination = projectedHeight > (collapsedHeight + upperHeight) / 2
+                withAnimation(reduceMotion ? nil : .interactiveSpring(response: 0.38, dampingFraction: 0.86)) {
+                    expanded = destination
+                    dragStartHeight = nil
+                    dragOffset = 0
                 }
-        )
-        .accessibilityLabel(expanded ? "收起控制面板" : "展开控制面板")
-        .accessibilityIdentifier("console.panel.toggle")
+            }
+        return Capsule()
+            .fill(AppTheme.secondary.opacity(0.5))
+            .frame(width: 38, height: 5)
+            .frame(maxWidth: .infinity, minHeight: 44)
+            .contentShape(Rectangle())
+            // A grip follows the finger, so a Button may still receive its release inside its
+            // moving bounds. Exclusive recognition prevents a drag also triggering a tap.
+            .gesture(drag.exclusively(before: TapGesture().onEnded { toggle() }))
+            .accessibilityElement(children: .ignore)
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction { toggle() }
+            .accessibilityLabel(expanded ? "收起控制面板" : "展开控制面板")
+            .accessibilityIdentifier("console.panel.toggle")
     }
 
     private func toggle() {
