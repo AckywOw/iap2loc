@@ -196,18 +196,20 @@ jobs:
         shell: bash
         run: |
           set +e
-          log="$RUNNER_TEMP/test.log"
-          if [ ! -f "$log" ]; then echo "no test log"; exit 0; fi
-          echo "log size: $(wc -c < "$log") bytes"
-          grep -E "(error: |Test Case .* failed)" "$log" | head -20 | while IFS= read -r line; do
-            echo "::error::$(echo "$line" | cut -c1-800)"
-          done
-          grep -E "(error|failed|Failed|FAILED)" "$log" | head -40
-          # The job log is not readable without a token, so the tail goes out as annotations.
-          tail -c 12000 "$log" > "$RUNNER_TEMP/tail.txt"
-          split -b 3000 "$RUNNER_TEMP/tail.txt" "$RUNNER_TEMP/chunk."
-          for f in "$RUNNER_TEMP"/chunk.*; do
-            echo "::error::$(tr '\n' '|' < "$f" | tr -d '\r' | cut -c1-3000)"
+          for name in test compact-test; do
+            log="$RUNNER_TEMP/$name.log"
+            if [ ! -f "$log" ]; then echo "no $name log"; continue; fi
+            echo "---- $name ($(wc -c < "$log") bytes) ----"
+            grep -E "(error: |Assertion Failure|Test Case .* failed)" "$log" | head -30 | while IFS= read -r line; do
+              echo "::error::$(echo "$line" | cut -c1-800)"
+            done
+            grep -E "(error|failed|Failed|FAILED)" "$log" | head -40
+            # The job log is not readable without a token, so the tail goes out as annotations.
+            tail -c 12000 "$log" > "$RUNNER_TEMP/$name.tail.txt"
+            split -b 3000 "$RUNNER_TEMP/$name.tail.txt" "$RUNNER_TEMP/$name.chunk."
+            for f in "$RUNNER_TEMP/$name".chunk.*; do
+              echo "::error::$(tr '\n' '|' < "$f" | tr -d '\r' | cut -c1-3000)"
+            done
           done
           exit 0
 
