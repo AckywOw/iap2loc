@@ -16,8 +16,15 @@ struct SettingsView: View {
     var body: some View {
         NavigationStack {
             // A native grouped list instead of stacked custom cards: section headers, row insets and
-            // separators all follow the system, and the page no longer opens with a brand banner.
+            // separators all follow the system. The brand block at the top replaces the old About
+            // screen and carries the running version plus the usage disclaimer.
             List {
+                Section {
+                    BrandHeader()
+                        .listRowBackground(Color.clear)
+                        .listRowSeparator(.hidden)
+                }
+
                 Section("配件") {
                     NavigationLink {
                         SettingsDetailForm(model: model) { identitySection }.navigationTitle("配件身份")
@@ -72,25 +79,6 @@ struct SettingsView: View {
                     ShareLink(item: Log.exportText()) {
                         SettingsLinkLabel(title: "导出日志", detail: "分享完整事件记录", symbol: "square.and.arrow.up")
                     }
-                }
-
-                Section {
-                    NavigationLink {
-                        SettingsDetailForm(model: model) { aboutSection }.navigationTitle("关于 iap2loc")
-                    } label: {
-                        SettingsLinkLabel(title: "关于 iap2loc", detail: AppModel.version, symbol: "info.circle")
-                    }
-                }
-                Section {
-                    VStack(spacing: 8) {
-                        Image("BrandMark").resizable().scaledToFit().frame(width: 56, height: 56)
-                            .accessibilityLabel("iap2loc 标志")
-                        Text("iap2loc").font(.subheadline.weight(.semibold))
-                        Text(AppModel.version).font(.caption).monospacedDigit().foregroundStyle(AppTheme.secondary)
-                    }
-                    .frame(maxWidth: .infinity).padding(.vertical, 20)
-                    .listRowBackground(Color.clear)
-                    .listRowSeparator(.hidden)
                 }
             }
             .listStyle(.insetGrouped)
@@ -366,20 +354,38 @@ struct SettingsView: View {
         }
         .listRowBackground(AppTheme.surface)
     }
+}
 
-    // MARK: - Support
+/// The brand block sits at the top of the settings page: icon, name, then the build that is running
+/// and what the app may be used for. The tagline moved out with the removed About screen.
+private struct BrandHeader: View {
+    var body: some View {
+        HStack(alignment: .center, spacing: 14) {
+            Image("BrandMark")
+                .resizable()
+                .scaledToFit()
+                .frame(width: 60, height: 60)
+                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .accessibilityLabel("iap2loc 标志")
 
-    private var aboutSection: some View {
-        Section {
-            ValueRow(label: "版本", value: AppModel.version, mono: true)
-            ValueRow(label: "配置", value: model.config.file.lastPathComponent)
-            Text("仅在自有设备上用于协议研究与合规测试。虚拟配件的私有接口可能随系统更新失效；本项目不提供 MFi 身份材料，也不保证定位一定被系统采纳。")
-                .font(.caption2)
-                .foregroundStyle(.secondary)
-        } header: {
-            Text("关于")
+            VStack(alignment: .leading, spacing: 3) {
+                Text("iap2loc")
+                    .font(.title2.weight(.bold))
+                    .foregroundStyle(AppTheme.text)
+                Text("版本 \(AppModel.version)")
+                    .font(.footnote.weight(.medium))
+                    .monospacedDigit()
+                    .foregroundStyle(AppTheme.secondary)
+                    .accessibilityIdentifier("settings.version")
+                Text("仅在自有设备上用于协议研究与合规测试。不提供 MFi 身份材料，也不保证定位被系统采纳。")
+                    .font(.caption2)
+                    .foregroundStyle(AppTheme.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            Spacer(minLength: 0)
         }
-        .listRowBackground(AppTheme.surface)
+        .padding(.vertical, 6)
     }
 }
 

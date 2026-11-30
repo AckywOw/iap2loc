@@ -271,8 +271,10 @@ final class InterfaceTests: XCTestCase {
         app.buttons["appearance.system"].tap()
         XCTAssertEqual(app.buttons["appearance.system"].value as? String, "已选择")
         app.navigationBars.buttons.element(boundBy: 0).tap()
-        app.swipeUp()
-        capture("25-settings-brand")
+        // The version and the disclaimer live in the settings header now, not in an About screen.
+        XCTAssertTrue(app.staticTexts["settings.version"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["关于 iap2loc"].exists)
+        capture("25-settings-header")
     }
 
     func testAccessibilityTextAndLandscape() {
