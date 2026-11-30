@@ -48,7 +48,8 @@ final class InterfaceTests: XCTestCase {
     private func openAppearance() {
         app.tabBars.buttons["设置"].tap()
         // Native scene restoration may reopen the previous destination after a relaunch.
-        if !app.buttons["appearance.light"].isHittable {
+        let option = app.buttons["appearance.light"]
+        if !option.exists || !option.isHittable {
             let link = app.buttons["settings.appearance"]
             reveal(link)
             link.tap()
