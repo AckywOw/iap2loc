@@ -23,8 +23,9 @@ struct RootView: View {
                 .tabItem { Label("设置", systemImage: selected == 2 ? "gearshape.fill" : "gearshape") }
                 .tag(2)
         }
+        .onOpenURL { url in if url.scheme == "iap2loc" { selected = 0 } }
         .tint(AppTheme.accent)
-        .preferredColorScheme(.dark)
+        .preferredColorScheme(model.settings.appearance.colorScheme)
         .overlay(alignment: .bottom) {
             if let toast = model.toast {
                 ToastBanner(text: toast)
@@ -34,9 +35,11 @@ struct RootView: View {
             }
         }
         .animation(reduceMotion ? nil : .easeOut(duration: 0.22), value: model.toast)
+        .onAppear { model.setSceneActive(scenePhase == .active) }
         .onChange(of: scenePhase) { phase in
             // The endpoint does not survive every suspension; rebuild it when the app returns
             // instead of leaving a stale "定位中" on screen.
+            model.setSceneActive(phase == .active)
             if phase == .active { model.resumeIfNeeded() }
         }
         .sheet(isPresented: Binding(

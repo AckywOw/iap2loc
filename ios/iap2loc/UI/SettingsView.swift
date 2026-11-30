@@ -53,6 +53,15 @@ struct SettingsView: View {
                     .accessibilityIdentifier("settings.runtime")
                 }
 
+                Section("外观") {
+                    NavigationLink {
+                        AppearanceSettings(settings: model.settings)
+                    } label: {
+                        SettingsLinkLabel(title: "外观", detail: model.settings.appearance.title, symbol: "circle.lefthalf.filled")
+                    }
+                    .accessibilityIdentifier("settings.appearance")
+                }
+
                 Section("支持") {
                     Button { showOnboarding = true } label: {
                         SettingsLinkLabel(title: "新手引导", detail: "从导入身份到验证定位", symbol: "sparkles")
@@ -71,6 +80,17 @@ struct SettingsView: View {
                     } label: {
                         SettingsLinkLabel(title: "关于 iap2loc", detail: AppModel.version, symbol: "info.circle")
                     }
+                }
+                Section {
+                    VStack(spacing: 8) {
+                        Image("BrandMark").resizable().scaledToFit().frame(width: 56, height: 56)
+                            .accessibilityLabel("iap2loc 标志")
+                        Text("iap2loc").font(.subheadline.weight(.semibold))
+                        Text(AppModel.version).font(.caption).monospacedDigit().foregroundStyle(AppTheme.secondary)
+                    }
+                    .frame(maxWidth: .infinity).padding(.vertical, 20)
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
                 }
             }
             .listStyle(.insetGrouped)
@@ -336,12 +356,13 @@ struct SettingsView: View {
         Section {
             Toggle("后台保活（定位后台模式）", isOn: setting(\.keepAlive))
             Toggle("详细协议日志", isOn: setting(\.verboseLog))
+            Toggle("实时活动", isOn: setting(\.liveActivities))
             Stepper("默认周期 \(model.settings.defaultRate) ms",
                     value: setting(\.defaultRate), in: 10...5000, step: 10)
         } header: {
             Text("运行")
         } footer: {
-            Text("后台保活需要「定位」权限：没有它，App 进入后台几分钟后会被挂起，端点随之失效。地图选点与搜索结果会自动从 GCJ-02 换算成 WGS-84 再下发，手动输入的经纬度按 WGS-84 处理。")
+            Text("后台保活需要「定位」权限：没有它，App 进入后台几分钟后会被挂起，端点随之失效。地图遵循系统 MapKit 坐标约定，内部与手动输入均使用 WGS-84。实时活动需要 iOS 16.2 或以上，并在系统设置中允许。")
         }
         .listRowBackground(AppTheme.surface)
     }

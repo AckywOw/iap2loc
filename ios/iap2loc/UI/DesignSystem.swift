@@ -1,21 +1,30 @@
 import SwiftUI
 import UIKit
 
-/// Shared visual tokens for the dark tech look. Sizes are deliberately small and the type uses
+/// Shared semantic tokens for both system appearances. Sizes are deliberately small and the type uses
 /// system text styles, so Dynamic Type and the SF Pro optical sizes both keep working.
 enum AppTheme {
-    static let background = Color(red: 0.016, green: 0.031, blue: 0.051)
-    static let surface = Color(red: 0.039, green: 0.063, blue: 0.094)
-    static let elevated = Color(red: 0.071, green: 0.106, blue: 0.149)
-    static let accent = Color(red: 0.20, green: 0.82, blue: 0.98)
+    private static func adaptive(_ light: UInt32, _ dark: UInt32) -> Color {
+        Color(uiColor: UIColor { traits in
+            let hex = traits.userInterfaceStyle == .dark ? dark : light
+            return UIColor(red: CGFloat((hex >> 16) & 255) / 255,
+                           green: CGFloat((hex >> 8) & 255) / 255,
+                           blue: CGFloat(hex & 255) / 255, alpha: 1)
+        })
+    }
+    static let background = adaptive(0xF2F5F9, 0x04080D)
+    static let surface = adaptive(0xFFFFFF, 0x0A1018)
+    static let elevated = adaptive(0xE6EDF5, 0x121B26)
+    static let accent = adaptive(0x0067CB, 0x33D1FA)
     static let cyan = accent
-    static let violet = Color(red: 0.47, green: 0.40, blue: 1.0)
-    static let text = Color(red: 0.94, green: 0.97, blue: 1)
-    static let secondary = Color(red: 0.62, green: 0.69, blue: 0.77)
-    static let separator = Color.white.opacity(0.10)
-    static let success = Color(red: 0.32, green: 0.86, blue: 0.66)
-    static let warning = Color(red: 1, green: 0.76, blue: 0.38)
-    static let error = Color(red: 1, green: 0.42, blue: 0.47)
+    static let violet = adaptive(0x6353DA, 0x7866FF)
+    static let text = Color(uiColor: .label)
+    static let secondary = Color(uiColor: .secondaryLabel)
+    static let separator = Color(uiColor: .separator)
+    static let success = adaptive(0x137B53, 0x52DBA8)
+    static let warning = adaptive(0x956000, 0xFFC261)
+    static let error = adaptive(0xC3263E, 0xFF6B78)
+    static let onAccent = adaptive(0xFFFFFF, 0x031729)
     static let inset: CGFloat = 16
     static let radius: CGFloat = 20
     static let panelRadius: CGFloat = 28
@@ -127,7 +136,7 @@ struct PrimaryActionStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.subheadline.weight(.bold))
-            .foregroundStyle(Color(red: 0.01, green: 0.09, blue: 0.16))
+            .foregroundStyle(AppTheme.onAccent)
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, minHeight: 48)
             .padding(.horizontal, 12)
@@ -165,7 +174,7 @@ struct QuietActionStyle: ButtonStyle {
             .foregroundStyle(AppTheme.text)
             .padding(.horizontal, 14)
             .frame(maxWidth: .infinity, minHeight: 44)
-            .background(Color.white.opacity(configuration.isPressed ? 0.14 : 0.07),
+            .background(AppTheme.text.opacity(configuration.isPressed ? 0.14 : 0.07),
                         in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             .opacity(isEnabled ? 1 : 0.4)
     }
