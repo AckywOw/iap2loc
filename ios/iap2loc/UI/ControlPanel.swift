@@ -1,0 +1,293 @@
+import SwiftUI
+
+/// The floating control card: target summary, the one start/stop action, and the mode-specific
+/// details behind a drag/tap expand. It is the second visual anchor of the console after the map.
+struct ControlPanel: View {
+    @ObservedObject var model: AppModel
+    @Binding var expanded: Bool
+    var onConfig: () -> Void
+    var onRoute: () -> Void
+    var onFavorite: () -> Void
+    var onClear: () -> Void
+
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    private var shape: RoundedRectangle {
+        RoundedRectangle(cornerRadius: AppTheme.panelRadius, style: .continuous)
+    }
+
+    var body: some View {
+        VStack(spacing: 14) {
+            handle
+            targetRow
+            primaryAction
+            if expanded {
+                details
+                    .transition(.opacity.combined(with: .move(edge: .bottom)))
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 8)
+        .padding(.bottom, 16)
+        .liquidGlass(in: shape)
+        .overlay(shape.strokeBorder(Color.white.opacity(0.09)))
+        .floatingShadow()
+        .accessibilityIdentifier("console.panel")
+    }
+
+    // MARK: - Handle
+
+    private var handle: some View {
+        Button {
+            toggle()
+        } label: {
+            Capsule()
+                .fill(Color.white.opacity(0.26))
+                .frame(width: 38, height: 5)
+                .frame(maxWidth: .infinity, minHeight: 18)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .simultaneousGesture(
+            DragGesture(minimumDistance: 10).onEnded { value in
+                if value.translation.height < -28 { setExpanded(true) }
+                if value.translation.height > 28 { setExpanded(false) }
+            }
+        )
+        .accessibilityLabel(expanded ? "收起控制面板" : "展开控制面板")
+        .accessibilityIdentifier("console.panel.toggle")
+    }
+
+    private func toggle() {
+        setExpanded(!expanded)
+    }
+
+    private func setExpanded(_ value: Bool) {
+        guard expanded != value else { return }
+        withAnimation(.easeInOut(duration: 0.26)) { expanded = value }
+    }
+
+    // MARK: - Target
+
+    private var targetRow: some View {
+        HStack(alignment: .center, spacing: 12) {
+            ZStack {
+                Circle()
+                    .fill(AppTheme.accent.opacity(model.targetSelected ? 0.14 : 0.06))
+                    .frame(width: 40, height: 40)
+                Image(systemName: model.draft.mode == .path
+                      ? "point.topleft.down.curvedto.point.bottomright.up"
+                      : "mappin.and.ellipse")
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(model.targetSelected ? AppTheme.accent : AppTheme.secondary)
+            }
+            .accessibilityHidden(true)
+
+            VStack(alignment: .leading, spacing: 3) {
+                Text(targetTitle)
+                    .font(.headline)
+                    .foregroundStyle(AppTheme.text)
+                    .lineLimit(1)
+                Text(targetDetail)
+                    .font(.footnote)
+                    .monospacedDigit()
+                    .foregroundStyle(AppTheme.secondary)
+                    .lineLimit(1)
+            }
+
+            Spacer(minLength: 4)
+
+            if model.targetSelected {
+                Button(action: onFavorite) {
+                    Image(systemName: "heart")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(AppTheme.secondary)
+                        .frame(width: 38, height: 38)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("收藏当前坐标")
+                .accessibilityIdentifier("console.favorite")
+
+                Button(action: onClear) {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.system(size: 17, weight: .regular))
+                        .foregroundStyle(AppTheme.secondary.opacity(0.8))
+                        .frame(width: 38, height: 38)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("清除目标位置")
+                .accessibilityIdentifier("console.target.clear")
+            }
+        }
+    }
+
+    private var targetTitle: String {
+        guard model.targetSelected else { return "未选择位置" }
+        if let name = model.targetName, !name.isEmpty { return name }
+        return model.draft.mode == .path ? "路径目标" : "已选择位置"
+    }
+
+    private var targetDetail: String {
+        guard model.targetSelected else { return "轻点地图或搜索地点" }
+        let point = model.draft.mode == .path
+            ? (model.route.first?.point ?? model.targetPoint)
+            : model.targetPoint
+        var text = String(format: "%.5f, %.5f", point.latitude, point.longitude)
+        if let altitude = model.target.resolvedAltitude {
+            text += String(format: " · %.0f m", altitude)
+        }
+        return text
+    }
+
+    // MARK: - Primary action
+
+    @ViewBuilder private var primaryAction: some View {
+        switch model.locationState {
+        case .preparing, .stopping:
+            HStack(spacing: 10) {
+                ProgressView()
+                    .tint(.white)
+                Text(model.locationState == .stopping ? "正在停止…" : "正在连接虚拟配件…")
+                    .font(.headline)
+                    .foregroundStyle(AppTheme.text)
+            }
+            .frame(maxWidth: .infinity, minHeight: 52)
+            .background(AppTheme.accent.opacity(0.16), in: Capsule())
+            .accessibilityIdentifier("console.busy")
+
+        case .running:
+            Button { model.stopLocation() } label: {
+                Label("停止定位", systemImage: "stop.fill")
+            }
+            .buttonStyle(ControlActionStyle(kind: .stop))
+            .accessibilityIdentifier("console.stop")
+
+        case .idle, .failed:
+            Button {
+                if case .failed = model.locationState {
+                    model.retryAccessory()
+                } else {
+                    model.startLocation()
+                }
+            } label: {
+                Label(model.locationState.isFailed ? "重新连接" : "启动定位", systemImage: "play.fill")
+            }
+            .buttonStyle(ControlActionStyle(kind: .start))
+            .disabled(!model.targetSelected)
+            .accessibilityIdentifier("console.start")
+        }
+    }
+
+    // MARK: - Expanded details
+
+    private var details: some View {
+        VStack(spacing: 14) {
+            Divider().overlay(AppTheme.separator)
+            modePicker
+            if model.draft.mode == .point {
+                pointDetails
+            } else {
+                pathDetails
+            }
+            HStack(spacing: 8) {
+                Button(action: onConfig) {
+                    Label("定位参数", systemImage: "slider.horizontal.3")
+                }
+                .buttonStyle(QuietActionStyle())
+                .accessibilityIdentifier("console.config")
+
+                if model.draft.mode == .path {
+                    Button(action: onRoute) {
+                        Label("编辑路径", systemImage: "point.topleft.down.curvedto.point.bottomright.up")
+                    }
+                    .buttonStyle(QuietActionStyle())
+                    .accessibilityIdentifier("console.route")
+                }
+            }
+            hint
+        }
+    }
+
+    private var modePicker: some View {
+        Picker("定位模式", selection: Binding(
+            get: { model.draft.mode },
+            set: { model.setMode($0) }
+        )) {
+            Text("单点").tag(TargetMode.point)
+            Text("路径").tag(TargetMode.path)
+        }
+        .pickerStyle(.segmented)
+        .accessibilityIdentifier("console.mode")
+    }
+
+    private var pointDetails: some View {
+        VStack(spacing: 10) {
+            HStack(spacing: 10) {
+                metric("纬度", String(format: "%.5f", model.targetPoint.latitude))
+                metric("经度", String(format: "%.5f", model.targetPoint.longitude))
+            }
+            HStack(spacing: 10) {
+                metric("海拔", String(format: "%.0f m", model.target.resolvedAltitude ?? 0))
+                metric("速度", String(format: "%.1f m/s", model.target.speed ?? 0))
+            }
+        }
+    }
+
+    private var pathDetails: some View {
+        VStack(spacing: 10) {
+            HStack(spacing: 10) {
+                metric("路径点", "\(model.route.count)")
+                metric("总长", model.target.routeLengthMeters.distanceText)
+                metric("已走", model.target.pathTravelledMeters.distanceText)
+            }
+            Text(model.target.pathTimed
+                 ? "按 GPX 时间戳回放"
+                 : String(format: "设定速度 %.1f km/h%@", model.target.pathSpeedMps * 3.6, model.target.pathLoop ? " · 循环" : ""))
+                .font(.caption)
+                .foregroundStyle(AppTheme.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private func metric(_ title: String, _ value: String) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(title).font(.caption2).foregroundStyle(AppTheme.secondary)
+            Text(value)
+                .font(.system(.subheadline, design: .monospaced).weight(.medium))
+                .foregroundStyle(AppTheme.text)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
+    }
+
+    @ViewBuilder private var hint: some View {
+        if !model.targetSelected {
+            Text("先在地图上点选位置，或搜索一个地点。")
+                .font(.caption)
+                .foregroundStyle(AppTheme.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        } else if case let .failed(message) = model.locationState {
+            Text(message)
+                .font(.caption)
+                .foregroundStyle(AppTheme.warning)
+                .lineLimit(2)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        } else if model.draft.mode == .path && !typeSize.isAccessibilitySize {
+            Text("轻点地图添加路径点，长按删除。")
+                .font(.caption2)
+                .foregroundStyle(AppTheme.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+}
+
+private extension LocationRunState {
+    var isFailed: Bool {
+        if case .failed = self { return true }
+        return false
+    }
+}

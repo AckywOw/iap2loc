@@ -7,6 +7,8 @@ struct MapPicker: UIViewRepresentable {
     var target: CLLocationCoordinate2D
     var route: [CLLocationCoordinate2D]
     var mode: TargetMode
+    /// False after the user clears the target: keep the camera, hide the pin.
+    var showsTarget = true
     /// Increment to ask the map to centre on the target again.
     var recenterToken: Int
     var onTap: (CLLocationCoordinate2D) -> Void
@@ -49,7 +51,8 @@ struct MapPicker: UIViewRepresentable {
                               animated: !UIAccessibility.isReduceMotionEnabled)
         }
 
-        context.coordinator.rebuild(on: mapView, target: target, route: route, mode: mode)
+        context.coordinator.rebuild(on: mapView, target: target, route: route, mode: mode,
+                                    showsTarget: showsTarget)
     }
 
     final class Coordinator: NSObject, MKMapViewDelegate {
@@ -59,6 +62,7 @@ struct MapPicker: UIViewRepresentable {
         private var drawnRoute: [CLLocationCoordinate2D] = []
         private var drawnTarget: CLLocationCoordinate2D?
         private var drawnMode: TargetMode = .point
+        private var drawnShowsTarget = true
 
         init(_ parent: MapPicker) {
             self.parent = parent
@@ -77,23 +81,26 @@ struct MapPicker: UIViewRepresentable {
         }
 
         func rebuild(on mapView: MKMapView, target: CLLocationCoordinate2D,
-                     route: [CLLocationCoordinate2D], mode: TargetMode) {
+                     route: [CLLocationCoordinate2D], mode: TargetMode, showsTarget: Bool) {
             let targetMoved = drawnTarget == nil ||
                 abs((drawnTarget?.latitude ?? 0) - target.latitude) > 1e-9 ||
                 abs((drawnTarget?.longitude ?? 0) - target.longitude) > 1e-9
             let routeChanged = route.count != drawnRoute.count || mode != drawnMode ||
                 zip(route, drawnRoute).contains { abs($0.latitude - $1.latitude) > 1e-9 || abs($0.longitude - $1.longitude) > 1e-9 }
+            let visibilityChanged = showsTarget != drawnShowsTarget
 
-            guard targetMoved || routeChanged else { return }
+            guard targetMoved || routeChanged || visibilityChanged else { return }
 
             let annotations = mapView.annotations.filter { !($0 is MKUserLocation) }
             mapView.removeAnnotations(annotations)
             mapView.removeOverlays(mapView.overlays)
 
-            let pin = MKPointAnnotation()
-            pin.coordinate = target
-            pin.title = mode == .path ? "路径起点" : "目标"
-            mapView.addAnnotation(pin)
+            if showsTarget {
+                let pin = MKPointAnnotation()
+                pin.coordinate = target
+                pin.title = mode == .path ? "路径起点" : "目标"
+                mapView.addAnnotation(pin)
+            }
 
             if route.count >= 2 {
                 let polyline = MKPolyline(coordinates: route, count: route.count)
@@ -103,6 +110,7 @@ struct MapPicker: UIViewRepresentable {
             drawnTarget = target
             drawnRoute = route
             drawnMode = mode
+            drawnShowsTarget = showsTarget
         }
 
         func mapView(_ mapView: MKMapView, rendererFor overlay: MKOverlay) -> MKOverlayRenderer {
