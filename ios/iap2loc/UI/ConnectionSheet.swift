@@ -61,13 +61,15 @@ struct ConnectionSheet: View {
                 }
 
                 Section {
-                    Button {
-                        model.retryAccessory()
-                    } label: {
-                        Label("重新连接虚拟配件", systemImage: "arrow.clockwise")
+                    if case .failed = model.locationState {
+                        Button {
+                            model.retryAccessory()
+                        } label: {
+                            Label("重新连接虚拟配件", systemImage: "arrow.clockwise")
+                        }
+                        .disabled(!model.endpointAvailable || !model.targetSelected)
+                        .accessibilityIdentifier("connection.retry")
                     }
-                    .disabled(!model.endpointAvailable || !model.targetSelected || model.locationState.isDesired)
-                    .accessibilityIdentifier("connection.retry")
 
                     Button {
                         dismiss()

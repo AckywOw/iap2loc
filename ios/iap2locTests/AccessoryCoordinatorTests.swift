@@ -141,4 +141,25 @@ final class AccessoryCoordinatorTests: XCTestCase {
         XCTAssertTrue(h.jobs.isEmpty)
         guard case .failed = c.location else { return XCTFail("expected authentication failure") }
     }
+
+    @MainActor func testMissingIdentityHasAnActionableFailureInsteadOfWaitingForever() async {
+        let h = Harness(), c: AccessoryCoordinator
+        c = h.coordinator
+        c.startLocation(rate: 250)
+        var snapshot = h.snapshot(.authenticating)
+        snapshot.hasIdentity = false
+        c.refresh(snapshots: [snapshot])
+        guard case let .failed(message) = c.location else { return XCTFail("expected missing identity failure") }
+        XCTAssertTrue(message.contains("设置"))
+        XCTAssertFalse(h.reporting)
+        XCTAssertEqual(h.driver.closes, 1)
+        XCTAssertTrue(h.jobs.isEmpty)
+    }
+
+    @MainActor func testRetryDoesNotStartAnIdleLocation() async {
+        let h = Harness()
+        h.coordinator.retryNow(rate: 250)
+        XCTAssertTrue(h.driver.rates.isEmpty)
+        XCTAssertEqual(h.coordinator.location, .idle)
+    }
 }

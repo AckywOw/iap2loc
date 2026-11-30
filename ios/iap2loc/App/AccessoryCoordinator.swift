@@ -45,6 +45,9 @@ enum AccessoryStateResolver {
         guard let first = snapshots.first else { return .idle }
         if first.authenticationFailed { return .failed("MFi 认证被拒绝，请检查身份材料") }
         if first.identification == .rejected { return .failed("配件身份被拒绝，请检查配件配置") }
+        if first.stage == .authenticating && !first.hasIdentity {
+            return .failed("未配置 MFi 身份，请在设置中导入私钥与证书")
+        }
         switch first.stage {
         case .failed: return .failed(first.error ?? "链路中断")
         case .streaming, .waitingSubscription: return .ready
@@ -235,7 +238,8 @@ final class AccessoryCoordinator: ObservableObject {
                 diagnostic = "配件已连接，等待系统订阅定位数据"
             }
         case let .failed(message):
-            if snapshots.first?.authenticationFailed == true || snapshots.first?.identification == .rejected {
+            if snapshots.first?.authenticationFailed == true || snapshots.first?.identification == .rejected ||
+                (snapshots.first?.stage == .authenticating && snapshots.first?.hasIdentity == false) {
                 fail(message)
             } else {
                 scheduleRetry(after: message)
