@@ -13,6 +13,7 @@ struct ConsoleView: View {
     @State private var showOnboarding = false
     @State private var showLocations = false
     @State private var showAdvanced = false
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         NavigationStack {
@@ -21,6 +22,9 @@ struct ConsoleView: View {
                     VStack(spacing: 0) {
                         map.frame(height: max(280, min(geometry.size.height * 0.48, 460)))
                         VStack(alignment: .leading, spacing: 0) {
+                            if typeSize.isAccessibilitySize {
+                                HintText(mapInstruction).padding(.top, 16)
+                            }
                             statusRow
                                 .padding(.vertical, 16)
                             sessionsSection
@@ -159,15 +163,26 @@ struct ConsoleView: View {
                 }
             }
         )
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("console.map")
         .overlay(alignment: .topLeading) {
             Button { showLocations = true } label: {
-                Label("搜索地点 / 收藏", systemImage: "magnifyingglass")
-                    .font(.subheadline.weight(.medium))
-                    .foregroundStyle(AppTheme.text)
-                    .padding(.horizontal, 16)
-                    .frame(minHeight: 44)
-                    .background(.ultraThinMaterial, in: Capsule())
+                Group {
+                    if typeSize.isAccessibilitySize {
+                        Image(systemName: "magnifyingglass")
+                            .font(.system(size: 18, weight: .semibold))
+                            .frame(width: 44, height: 44)
+                    } else {
+                        Label("搜索地点 / 收藏", systemImage: "magnifyingglass")
+                            .font(.subheadline.weight(.medium))
+                            .padding(.horizontal, 16)
+                            .frame(minHeight: 44)
+                    }
+                }
+                .foregroundStyle(AppTheme.text)
+                .background(.ultraThinMaterial, in: Capsule())
             }
+            .accessibilityLabel("搜索地点与收藏")
             .padding(16)
         }
         .overlay(alignment: .bottom) {
@@ -177,23 +192,25 @@ struct ConsoleView: View {
                 .allowsHitTesting(false)
         }
         .overlay(alignment: .bottomLeading) {
-            VStack(alignment: .leading, spacing: 6) {
-                Label(model.draft.mode == .path ? "路径目标" : "目标位置", systemImage: "scope")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(AppTheme.cyan)
-                Text(model.draft.mode == .path ? "轻点添加路径点 · 长按删除" : "轻点地图，设置目标位置")
-                    .font(.caption)
-                    .foregroundStyle(AppTheme.text)
+            if !typeSize.isAccessibilitySize {
+                VStack(alignment: .leading, spacing: 6) {
+                    Label(model.draft.mode == .path ? "路径目标" : "目标位置", systemImage: "scope")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(AppTheme.cyan)
+                    Text(mapInstruction)
+                        .font(.caption)
+                        .foregroundStyle(AppTheme.text)
+                }
+                .padding(.leading, AppTheme.inset)
+                .padding(.trailing, 70)
+                .padding(.bottom, 12)
+                .allowsHitTesting(false)
             }
-            .padding(.leading, AppTheme.inset)
-            .padding(.trailing, 70)
-            .padding(.bottom, 12)
-            .allowsHitTesting(false)
         }
         .overlay(alignment: .bottomTrailing) {
             Button { recenterToken += 1 } label: {
                 Image(systemName: "location.fill")
-                    .font(.body.weight(.semibold))
+                    .font(.system(size: 18, weight: .semibold))
                     .foregroundStyle(AppTheme.cyan)
                     .frame(width: 44, height: 44)
                     .background(.ultraThinMaterial, in: Circle())
@@ -203,27 +220,32 @@ struct ConsoleView: View {
         }
     }
 
+    private var mapInstruction: String {
+        model.draft.mode == .path ? "轻点添加路径点 · 长按删除" : "轻点地图，设置目标位置"
+    }
+
     private var statusRow: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .top, spacing: 8) {
-                StatusDot(ok: model.reporter.producedByAccessory == true).padding(.top, 4)
-                Text(model.verificationText)
-                    .font(.caption)
-                    .foregroundStyle(AppTheme.secondary)
-                Spacer(minLength: 0)
+            let headerLayout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
+                                                          : AnyLayout(HStackLayout(alignment: .top, spacing: 8))
+            headerLayout {
+                HStack(alignment: .top, spacing: 8) {
+                    StatusDot(ok: model.reporter.producedByAccessory == true).padding(.top, 4)
+                    Text(model.verificationText)
+                        .font(.caption)
+                        .foregroundStyle(AppTheme.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                if !typeSize.isAccessibilitySize { Spacer(minLength: 0) }
                 Text("WGS-84")
                     .font(.caption2.monospaced().weight(.semibold))
                     .foregroundStyle(AppTheme.cyan)
             }
-            ViewThatFits(in: .horizontal) {
-                HStack(alignment: .top, spacing: 24) {
-                    coordinateSummary
-                    altitudeSummary
-                }
-                VStack(alignment: .leading, spacing: 16) {
-                    coordinateSummary
-                    altitudeSummary
-                }
+            let metricLayout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 20))
+                                                          : AnyLayout(HStackLayout(alignment: .top, spacing: 24))
+            metricLayout {
+                coordinateSummary
+                altitudeSummary
             }
             if let distance = model.distanceToDevice {
                 Text("系统定位距目标 \(distance.distanceText)")
@@ -240,7 +262,7 @@ struct ConsoleView: View {
         }
         .font(.system(.subheadline, design: .monospaced).weight(.medium))
         .foregroundStyle(AppTheme.text)
-        .fixedSize(horizontal: true, vertical: false)
+        .fixedSize(horizontal: false, vertical: true)
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)
     }
@@ -264,9 +286,10 @@ struct ConsoleView: View {
     }
 
     private var actionDock: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: 10) { sessionAction; applyAction }
-            VStack(spacing: 8) { sessionAction; applyAction }
+        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 10))
+        return layout {
+            sessionAction
+            applyAction
         }
         .padding(.horizontal, AppTheme.inset)
         .padding(.vertical, 10)
@@ -279,15 +302,14 @@ struct ConsoleView: View {
     @ViewBuilder private var sessionAction: some View {
         if model.sessions.isEmpty {
             Button { model.startSession() } label: {
-                Label("启动虚拟配件", systemImage: "power")
-                    .fixedSize(horizontal: true, vertical: false)
+                Label(typeSize.isAccessibilitySize ? "启动配件" : "启动虚拟配件", systemImage: "power")
             }
             .buttonStyle(PrimaryActionStyle())
             .disabled(!model.endpointAvailable)
             .accessibilityIdentifier("console.start")
         } else {
             Button(role: .destructive) { model.stopAll() } label: {
-                Label("停止虚拟配件", systemImage: "stop.fill")
+                Label(typeSize.isAccessibilitySize ? "停止配件" : "停止虚拟配件", systemImage: "stop.fill")
                     .frame(maxWidth: .infinity)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -299,7 +321,7 @@ struct ConsoleView: View {
     private var applyAction: some View {
         Button { model.applyDraft() } label: {
             Label("应用修改", systemImage: "checkmark")
-                .fixedSize(horizontal: true, vertical: false)
+                .frame(maxWidth: .infinity)
         }
         .buttonStyle(SecondaryActionStyle())
         .accessibilityIdentifier("console.apply")
@@ -309,10 +331,12 @@ struct ConsoleView: View {
 
     private var sessionsSection: some View {
         VStack(alignment: .leading, spacing: 14) {
-            HStack {
+            let headerLayout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+                                                          : AnyLayout(HStackLayout())
+            headerLayout {
                 Label("虚拟配件", systemImage: "cable.connector.horizontal")
                     .font(.subheadline.weight(.semibold))
-                Spacer()
+                if !typeSize.isAccessibilitySize { Spacer() }
                 if model.sessions.isEmpty {
                     StatusPill(text: "未启动", color: AppTheme.secondary)
                 }
@@ -374,7 +398,16 @@ struct ConsoleView: View {
             }
 
             if !model.endpointAvailable {
-                HintText("当前系统无法使用虚拟配件端点：\(VirtualAccessory.loadError ?? "CoreAccessories 不可用")")
+                Label("当前系统无法使用虚拟配件端点", systemImage: "exclamationmark.triangle")
+                    .font(.caption).foregroundStyle(AppTheme.warning)
+                DisclosureGroup("查看不可用原因") {
+                    Text(VirtualAccessory.loadError ?? "CoreAccessories 不可用")
+                        .font(.system(.caption2, design: .monospaced))
+                        .foregroundStyle(AppTheme.secondary)
+                        .textSelection(.enabled)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .font(.caption)
             }
         }
         .padding(16)
@@ -386,20 +419,43 @@ struct ConsoleView: View {
 
     private var modeSection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Picker("模式", selection: Binding(
-                get: { model.draft.mode },
-                set: { model.setMode($0) }
-            )) {
-                Label("单点定位", systemImage: "mappin.and.ellipse").tag(TargetMode.point)
-                Label("路径回放", systemImage: "point.topleft.down.curvedto.point.bottomright.up").tag(TargetMode.path)
+            if typeSize.isAccessibilitySize {
+                VStack(spacing: 8) {
+                    modeButton(.point, title: "单点定位", symbol: "mappin.and.ellipse")
+                    modeButton(.path, title: "路径回放", symbol: "point.topleft.down.curvedto.point.bottomright.up")
+                }
+            } else {
+                Picker("模式", selection: Binding(
+                    get: { model.draft.mode },
+                    set: { model.setMode($0) }
+                )) {
+                    Label("单点定位", systemImage: "mappin.and.ellipse").tag(TargetMode.point)
+                    Label("路径回放", systemImage: "point.topleft.down.curvedto.point.bottomright.up").tag(TargetMode.path)
+                }
+                .pickerStyle(.segmented)
+                .accessibilityIdentifier("console.mode")
             }
-            .pickerStyle(.segmented)
-            .accessibilityIdentifier("console.mode")
 
             HintText(model.draft.mode == .path
                      ? "沿折线移动；带 GPX 时间戳的路径按录制节奏回放。"
                      : "目标固定在一个坐标上，可开启随机偏移让它看起来更像真实 GPS。")
         }
+    }
+
+    private func modeButton(_ mode: TargetMode, title: String, symbol: String) -> some View {
+        Button { model.setMode(mode) } label: {
+            HStack {
+                Label(title, systemImage: symbol)
+                Spacer(minLength: 8)
+                if model.draft.mode == mode { Image(systemName: "checkmark.circle.fill") }
+            }
+            .padding(12)
+            .background(model.draft.mode == mode ? AppTheme.cyan.opacity(0.12) : AppTheme.surface,
+                        in: RoundedRectangle(cornerRadius: 12))
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(model.draft.mode == mode ? AppTheme.cyan : AppTheme.secondary)
+        .accessibilityAddTraits(model.draft.mode == mode ? [.isSelected] : [])
     }
 
     // MARK: - Point
@@ -430,11 +486,13 @@ struct ConsoleView: View {
 
     private var pathSection: some View {
         SectionCard(title: "路径") {
-            HStack {
+            let statsLayout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+                                                         : AnyLayout(HStackLayout())
+            statsLayout {
                 Text("\(model.route.count) 个点")
-                Spacer()
+                if !typeSize.isAccessibilitySize { Spacer() }
                 Text(model.target.routeLengthMeters.distanceText)
-                Spacer()
+                if !typeSize.isAccessibilitySize { Spacer() }
                 Text("已走 \(model.target.pathTravelledMeters.distanceText)")
             }
             .font(.caption.monospacedDigit())

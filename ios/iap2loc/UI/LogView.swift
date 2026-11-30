@@ -7,6 +7,7 @@ struct LogView: View {
     @State private var timer: Timer?
     @State private var query = ""
     @State private var filter = "全部"
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     private var visibleLines: [LogLine] {
         lines.filter { line in
@@ -106,15 +107,22 @@ struct LogView: View {
                 StatusPill(text: follow ? "实时" : "暂停", color: follow ? AppTheme.success : AppTheme.warning,
                            symbol: follow ? "waveform" : "pause.fill")
             }
-            Picker("日志筛选", selection: $filter) {
-                Text("全部").tag("全部")
-                Text("异常").tag("异常")
-                Text("协议").tag("协议")
+            if typeSize.isAccessibilitySize {
+                levelPicker.pickerStyle(.menu)
+            } else {
+                levelPicker.pickerStyle(.segmented)
             }
-            .pickerStyle(.segmented)
         }
         .padding(AppTheme.inset)
         .overlay(alignment: .bottom) { Rectangle().fill(AppTheme.separator).frame(height: 1) }
+    }
+
+    private var levelPicker: some View {
+        Picker("日志筛选", selection: $filter) {
+            Text("全部").tag("全部")
+            Text("异常").tag("异常")
+            Text("协议").tag("协议")
+        }
     }
 
     private var emptyState: some View {
@@ -146,6 +154,9 @@ struct LogView: View {
 
 private struct LogEntryView: View {
     let line: LogLine
+    @State private var expanded = false
+
+    private var isLong: Bool { line.text.count > 360 || line.text.filter { $0 == "\n" }.count > 5 }
 
     private var color: Color {
         switch line.level {
@@ -169,15 +180,26 @@ private struct LogEntryView: View {
                     .font(.system(.caption, design: .monospaced))
                     .foregroundStyle(AppTheme.text.opacity(line.level == "trace" ? 0.72 : 0.95))
                     .lineSpacing(4)
+                    .lineLimit(isLong && !expanded ? 8 : nil)
                     .textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
+                if isLong {
+                    Button { expanded.toggle() } label: {
+                        Label(expanded ? "收起日志" : "展开完整日志（\(line.text.count) 字符）",
+                              systemImage: expanded ? "chevron.up" : "chevron.down")
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(AppTheme.cyan)
+                            .frame(minHeight: 44, alignment: .leading)
+                    }
+                    .buttonStyle(.plain)
+                }
             }
             .padding(.vertical, 14)
         }
         .fixedSize(horizontal: false, vertical: true)
         .overlay(alignment: .bottom) { Rectangle().fill(AppTheme.separator.opacity(0.65)).frame(height: 1) }
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .contain)
     }
 
     @ViewBuilder private var metadata: some View {

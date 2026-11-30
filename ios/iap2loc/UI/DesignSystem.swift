@@ -22,7 +22,10 @@ enum AppTheme {
                                                       Color(red: 0.22, green: 0.36, blue: 1)],
                                              startPoint: .leading, endPoint: .trailing)
 
-    static func configureAppearance() {
+    static func configureAppearance() { _ = appearance }
+
+    // SwiftUI may recreate the root value when the shared model refreshes.
+    private static let appearance: Void = {
         let tabs = UITabBarAppearance()
         tabs.configureWithOpaqueBackground()
         tabs.backgroundColor = UIColor(background)
@@ -45,7 +48,7 @@ enum AppTheme {
         UINavigationBar.appearance().standardAppearance = navigation
         UINavigationBar.appearance().scrollEdgeAppearance = navigation
         UINavigationBar.appearance().compactAppearance = navigation
-    }
+    }()
 }
 
 struct PageHeading: View {
@@ -98,8 +101,10 @@ struct PrimaryActionStyle: ButtonStyle {
         configuration.label
             .font(.subheadline.weight(.bold))
             .foregroundStyle(Color.white)
+            .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, minHeight: 48)
             .padding(.horizontal, 12)
+            .padding(.vertical, 4)
             .background(AppTheme.brandGradient, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             .opacity(isEnabled ? (configuration.isPressed ? 0.72 : 1) : 0.35)
     }
@@ -113,7 +118,9 @@ struct SecondaryActionStyle: ButtonStyle {
         configuration.label
             .font(.subheadline.weight(.semibold))
             .foregroundStyle(destructive ? AppTheme.error : AppTheme.cyan)
+            .fixedSize(horizontal: false, vertical: true)
             .padding(.horizontal, 14)
+            .padding(.vertical, 4)
             .frame(minHeight: 44)
             .background((destructive ? AppTheme.error : AppTheme.cyan).opacity(configuration.isPressed ? 0.20 : 0.08),
                         in: RoundedRectangle(cornerRadius: 12, style: .continuous))

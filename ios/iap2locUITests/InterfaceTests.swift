@@ -20,6 +20,8 @@ final class InterfaceTests: XCTestCase {
     }
 
     private func capture(_ name: String) {
+        // A screenshot does not wait for a navigation or rotation transition by itself.
+        Thread.sleep(forTimeInterval: 1)
         let attachment = XCTAttachment(screenshot: app.screenshot())
         attachment.name = name
         attachment.lifetime = .keepAlways
@@ -38,10 +40,10 @@ final class InterfaceTests: XCTestCase {
 
     func testConsoleModesAndPlaces() {
         launch()
-        XCTAssertTrue(app.maps["console.map"].exists)
+        XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "console.map").firstMatch.exists)
         XCTAssertTrue(app.buttons["console.apply"].isHittable)
         capture("01-console")
-        app.buttons["搜索地点与收藏"].tap()
+        app.navigationBars.buttons["搜索地点与收藏"].tap()
         XCTAssertTrue(app.textFields["搜索地点或地址"].waitForExistence(timeout: 5))
         capture("02-places")
         app.buttons["完成"].tap()
@@ -66,19 +68,24 @@ final class InterfaceTests: XCTestCase {
         app.buttons["logs.follow"].tap()
         app.segmentedControls.buttons["异常"].tap()
         app.segmentedControls.buttons["全部"].tap()
-        app.buttons["日志操作"].tap()
+        // The iOS 26 menu host has nested AX buttons; use its visible centre, then verify the menu action.
+        app.buttons["日志操作"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         app.buttons["清空显示"].tap()
         XCTAssertTrue(app.staticTexts["等待新的事件"].waitForExistence(timeout: 5))
 
         app.tabBars.buttons["设置"].tap()
         capture("05-settings")
         app.buttons["settings.identity"].tap()
-        XCTAssertTrue(app.staticTexts["序列号"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.navigationBars["配件身份"].waitForExistence(timeout: 5))
         capture("06-accessory-identity")
         app.navigationBars.buttons.element(boundBy: 0).tap()
         app.buttons["settings.mfi"].tap()
         XCTAssertTrue(app.buttons["settings.importIdentity"].waitForExistence(timeout: 5))
         capture("07-mfi")
+        app.buttons["settings.importIdentity"].tap()
+        XCTAssertTrue(app.buttons["取消"].waitForExistence(timeout: 5))
+        capture("07-importer")
+        app.buttons["取消"].tap()
         app.navigationBars.buttons.element(boundBy: 0).tap()
         let runtime = app.buttons["settings.runtime"]
         reveal(runtime)
@@ -96,6 +103,10 @@ final class InterfaceTests: XCTestCase {
         launch(accessibilitySize: true)
         XCTAssertTrue(app.buttons["console.apply"].isHittable)
         capture("09-console-accessibility")
+        let actionFrame = app.buttons["console.apply"].frame
+        XCTAssertGreaterThanOrEqual(actionFrame.minX, 0)
+        XCTAssertLessThanOrEqual(actionFrame.maxX, app.windows.firstMatch.frame.maxX)
+        XCTAssertLessThanOrEqual(actionFrame.maxY, app.tabBars.firstMatch.frame.minY)
         app.tabBars.buttons["设置"].tap()
         capture("10-settings-accessibility")
         let identity = app.buttons["settings.identity"]

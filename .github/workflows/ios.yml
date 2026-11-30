@@ -149,7 +149,7 @@ jobs:
             CODE_SIGNING_ALLOWED=NO test 2>&1 | tee "$RUNNER_TEMP/compact-test.log"
 
       - name: Export UI screenshots
-        if: always()
+        if: ${{ !cancelled() }}
         working-directory: ios
         run: |
           for result in TestResults CompactResults; do
@@ -159,7 +159,7 @@ jobs:
           done
 
       - name: Upload UI screenshots
-        if: always()
+        if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v4
         with:
           name: iap2loc-ios-ui-screenshots

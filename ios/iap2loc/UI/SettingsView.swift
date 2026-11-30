@@ -12,6 +12,7 @@ struct SettingsView: View {
     @State private var advanced = false
     @State private var importMessage: String?
     @State private var confirmDelete = false
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         NavigationStack {
@@ -24,7 +25,7 @@ struct SettingsView: View {
                             .accessibilityHidden(true)
                         VStack(alignment: .leading, spacing: 6) {
                             Text("iap2loc").font(.title2.bold()).foregroundStyle(AppTheme.text)
-                            Text("让每一次定位，都在掌控之中。")
+                            Text(typeSize.isAccessibilitySize ? "配件与定位偏好" : "让每一次定位，都在掌控之中。")
                                 .font(.caption).foregroundStyle(AppTheme.secondary)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
@@ -390,7 +391,7 @@ private struct SettingsLinkLabel: View {
     var body: some View {
         HStack(alignment: .top, spacing: 14) {
             Image(systemName: symbol)
-                .font(.body.weight(.medium))
+                .font(.system(size: 17, weight: .medium))
                 .foregroundStyle(AppTheme.cyan)
                 .frame(width: 36, height: 36)
                 .background(AppTheme.cyan.opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
@@ -403,7 +404,7 @@ private struct SettingsLinkLabel: View {
             }
             Spacer(minLength: 0)
             Image(systemName: "chevron.right")
-                .font(.caption2.weight(.semibold)).foregroundStyle(AppTheme.secondary)
+                .font(.system(size: 11, weight: .semibold)).foregroundStyle(AppTheme.secondary)
                 .padding(.top, 10)
                 .accessibilityHidden(true)
         }
