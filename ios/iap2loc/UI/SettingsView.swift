@@ -348,6 +348,7 @@ private struct BrandFooter: View {
                 .resizable()
                 .scaledToFit()
                 .frame(width: 60, height: 60)
+                .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
                 .accessibilityLabel("iap2loc 标志")
 
             VStack(alignment: .leading, spacing: 3) {

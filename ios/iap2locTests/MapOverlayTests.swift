@@ -54,7 +54,7 @@ final class MapOverlayTests: XCTestCase {
         let near = map.convert(MKCoordinateRegion(ring.boundingMapRect), toRectTo: map).width
         map.setRegion(MKCoordinateRegion(center: point, latitudinalMeters: 10000, longitudinalMeters: 10000), animated: false)
         let far = map.convert(MKCoordinateRegion(ring.boundingMapRect), toRectTo: map).width
-        XCTAssertGreaterThan(near, far)
+        XCTAssertGreaterThan(near, far * 3)
         XCTAssertEqual(ring.radius, 40, accuracy: 0.001)
 
         // An unset accuracy removes the ring instead of leaving the previous radius behind.
@@ -66,6 +66,19 @@ final class MapOverlayTests: XCTestCase {
         XCTAssertEqual(accuracyCircles(map).count, 1)
         coordinator.rebuild(on: map, target: point, route: [], mode: .point, showsTarget: false, accuracyMeters: 8)
         XCTAssertTrue(accuracyCircles(map).isEmpty)
+    }
+
+    func testTargetMarkerUsesANativeDotSizedFootprint() throws {
+        let point = CLLocationCoordinate2D(latitude: 31.2304, longitude: 121.4737)
+        let picker = MapPicker(target: point, route: [], mode: .point, recenterToken: 0,
+                               onTap: { _ in }, onLongPress: { _ in })
+        let coordinator = picker.makeCoordinator()
+        let map = MKMapView()
+        let pin = TargetAnnotation()
+        pin.coordinate = point
+        let view = try XCTUnwrap(coordinator.mapView(map, viewFor: pin))
+        XCTAssertEqual(view.bounds.width, 22)
+        XCTAssertEqual(view.bounds.height, 22)
     }
 
     func testSystemLocationUsesTheNativeViewWithoutFabricatingAFix() throws {

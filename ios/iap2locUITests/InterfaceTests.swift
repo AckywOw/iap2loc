@@ -109,6 +109,30 @@ final class InterfaceTests: XCTestCase {
             .firstMatch.waitForExistence(timeout: 5))
     }
 
+    func testAccuracyCircleAtDifferentZoomLevels() {
+        launch()
+        selectCoordinate()
+        let config = app.buttons["console.config"]
+        revealPanelAction(config)
+        openSheet(config, expecting: app.textFields["config.field.精度 m"])
+        let accuracy = app.textFields["config.field.精度 m"]
+        accuracy.tap()
+        let previous = accuracy.value as? String ?? ""
+        accuracy.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: previous.count) + "500")
+        app.buttons["config.apply"].tap()
+        let handle = app.buttons["console.panel.toggle"]
+        if handle.label == "收起控制面板" { handle.tap() }
+        let marker = app.descendants(matching: .any).matching(identifier: "console.target.marker").firstMatch
+        capture("27-accuracy-500m-default-zoom")
+        mapElement().pinch(withScale: 2, velocity: 1)
+        capture("28-accuracy-500m-zoomed-in")
+        mapElement().pinch(withScale: 0.25, velocity: -1)
+        capture("29-accuracy-500m-zoomed-out")
+        XCTAssertTrue(marker.exists)
+        XCTAssertEqual(marker.frame.width, 22, accuracy: 1)
+        XCTAssertEqual(marker.frame.height, 22, accuracy: 1)
+    }
+
     func testConsoleSelectionPathAndSearch() {
         launch()
         XCTAssertTrue(mapElement().exists)

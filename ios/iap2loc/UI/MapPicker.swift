@@ -194,8 +194,8 @@ struct MapPicker: UIViewRepresentable {
         func mapView(_ mapView: MKMapView, rendererFor overlay: MKOverlay) -> MKOverlayRenderer {
             if let circle = overlay as? AccuracyCircle {
                 let renderer = MKCircleRenderer(circle: circle)
-                renderer.fillColor = UIColor(AppTheme.cyan).withAlphaComponent(0.07)
-                renderer.strokeColor = UIColor(AppTheme.cyan).withAlphaComponent(0.30)
+                renderer.fillColor = UIColor(AppTheme.cyan).withAlphaComponent(0.12)
+                renderer.strokeColor = UIColor(AppTheme.cyan).withAlphaComponent(0.45)
                 renderer.lineWidth = 1
                 return renderer
             }
@@ -249,8 +249,7 @@ final class AccuracyCircle: MKCircle {}
 /// A reticle the size of the native blue dot. The precision ring around it is a separate geographic
 /// overlay, so the marker itself must not carry a fixed-size halo any more.
 private final class TargetAnnotationView: MKAnnotationView {
-    private static let diameter: CGFloat = 18
-    private let ring = UIView()
+    private static let diameter: CGFloat = 22
     private let core = UIView()
     private let dot = UIView()
     var showsReportedCentre = false {
@@ -266,23 +265,12 @@ private final class TargetAnnotationView: MKAnnotationView {
         frame = CGRect(x: 0, y: 0, width: size, height: size)
         isAccessibilityElement = true
 
-        ring.frame = bounds
-        ring.backgroundColor = UIColor(AppTheme.cyan).withAlphaComponent(0.10)
-        ring.layer.cornerRadius = size / 2
-        ring.layer.borderWidth = 1
-        ring.layer.borderColor = UIColor(AppTheme.cyan).withAlphaComponent(0.45).cgColor
-        ring.isUserInteractionEnabled = false
-        addSubview(ring)
-
-        let coreSize: CGFloat = 12
+        let coreSize = size
         core.frame = CGRect(x: (size - coreSize) / 2, y: (size - coreSize) / 2, width: coreSize, height: coreSize)
         core.backgroundColor = UIColor(AppTheme.accent)
         core.layer.cornerRadius = coreSize / 2
         core.layer.borderColor = UIColor.white.cgColor
-        core.layer.borderWidth = 2
-        core.layer.shadowColor = UIColor(AppTheme.accent).cgColor
-        core.layer.shadowOpacity = 0.45
-        core.layer.shadowRadius = 4
+        core.layer.borderWidth = 2.5
         core.isUserInteractionEnabled = false
         addSubview(core)
 
