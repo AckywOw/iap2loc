@@ -48,6 +48,9 @@ jobs:
           xcodebuild -version
           xcrun simctl list runtimes
           swift --version
+          # The annotation is readable without the job log token, so the SDK the Liquid Glass
+          # branches were compiled against is part of the build record.
+          echo "::notice::Xcode $(xcodebuild -version | head -1); simulator SDK $(xcrun --sdk iphonesimulator --show-sdk-version); Swift $(swift --version | head -1)"
 
       - name: Install XcodeGen
         run: brew install xcodegen
@@ -162,6 +165,19 @@ jobs:
               xcrun xcresulttool export attachments --path "build/$result.xcresult" --output-path "build/ui-screenshots/$result"
             fi
           done
+
+      # Screenshots are the acceptance evidence for the UI phases: a run that compiles and passes
+      # the tests but produces none of them is not a valid UI verification.
+      - name: Verify the UI screenshots
+        if: success()
+        run: |
+          set -euo pipefail
+          count="$(find ios/build/ui-screenshots -type f -name '*.png' | wc -l | tr -d ' ')"
+          echo "UI screenshots: $count"
+          if [ "$count" -lt 6 ]; then
+            echo "::error::expected at least 6 UI screenshots, found $count"
+            exit 1
+          fi
 
       - name: Upload UI screenshots
         if: ${{ !cancelled() }}

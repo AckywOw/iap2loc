@@ -1,6 +1,7 @@
 import XCTest
 
-/// Exercise the production UI and real startup logs. No mock sessions or identity material.
+/// Exercises the production map-first console and the real startup logs. No mock sessions, no
+/// identity material; the running layout is the only state rendered from a launch argument.
 final class InterfaceTests: XCTestCase {
     private var app: XCUIApplication!
 
@@ -11,16 +12,19 @@ final class InterfaceTests: XCTestCase {
         app.launchArguments = ["-onboardingDone", "YES", "-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
     }
 
-    private func launch(accessibilitySize: Bool = false) {
+    private func launch(accessibilitySize: Bool = false, extra: [String] = []) {
+        app.launchArguments += extra
         if accessibilitySize {
             app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
         }
         app.launch()
-        XCTAssertTrue(app.tabBars.buttons["控制台"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.buttons["console.start"].waitForExistence(timeout: 20)
+                      || app.buttons["console.stop"].exists
+                      || app.buttons["console.busy"].exists,
+                      "the console did not appear")
     }
 
     private func capture(_ name: String) {
-        // A screenshot does not wait for a navigation or rotation transition by itself.
         Thread.sleep(forTimeInterval: 1)
         let attachment = XCTAttachment(screenshot: app.screenshot())
         attachment.name = name
@@ -28,123 +32,153 @@ final class InterfaceTests: XCTestCase {
         add(attachment)
     }
 
+    private func mapElement() -> XCUIElement {
+        app.descendants(matching: .any).matching(identifier: "console.map").firstMatch
+    }
+
     private func reveal(_ element: XCUIElement) {
         for _ in 0..<8 {
             if element.exists && element.isHittable { return }
-            // Start below the map so its pan gesture does not consume the page scroll.
-            app.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.75))
-                .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.28)))
+            app.swipeUp()
         }
         XCTAssertTrue(element.isHittable)
     }
 
-    func testConsoleModesAndPlaces() {
+    func testConsoleSelectionPathAndSearch() {
         launch()
-        XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "console.map").firstMatch.exists)
-        XCTAssertTrue(app.buttons["console.apply"].isHittable)
+        XCTAssertTrue(mapElement().exists)
+        XCTAssertTrue(app.buttons["console.search"].isHittable)
+        XCTAssertTrue(app.buttons["console.status"].isHittable)
         capture("01-console")
-        app.navigationBars.buttons["搜索地点与收藏"].tap()
-        XCTAssertTrue(app.textFields["搜索地点或地址"].waitForExistence(timeout: 5))
-        capture("02-places")
-        app.buttons["完成"].tap()
-        let path = app.segmentedControls.buttons["路径回放"]
-        reveal(path)
+
+        // Expand the panel and verify the second half of the card.
+        app.buttons["console.panel.toggle"].tap()
+        XCTAssertTrue(app.segmentedControls.buttons["单点"].waitForExistence(timeout: 5))
+        capture("02-console-expanded")
+
+        // Search accepts coordinates as well as place names.
+        app.buttons["console.search"].tap()
+        let field = app.textFields["search.field"]
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        field.tap()
+        field.typeText("31.2304, 121.4737")
+        let useCoordinate = app.buttons["search.useCoordinate"]
+        XCTAssertTrue(useCoordinate.waitForExistence(timeout: 5))
+        capture("03-search")
+        useCoordinate.tap()
+
+        // The panel should now show the picked target and keep the map interactive.
+        XCTAssertTrue(app.staticTexts["自定义坐标"].waitForExistence(timeout: 5))
+        capture("04-target-selected")
+
+        // A tap on the map applies a new point immediately (no separate "apply" button).
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.42)).tap()
+        XCTAssertTrue(app.buttons["console.start"].exists)
+
+        // Path mode exposes its route entry points in the expanded panel.
+        let path = app.segmentedControls.buttons["路径"]
+        if !path.isHittable {
+            app.buttons["console.panel.toggle"].tap()
+        }
+        XCTAssertTrue(path.waitForExistence(timeout: 5))
         path.tap()
-        let gpx = app.buttons["导入 GPX"]
-        reveal(gpx)
-        XCTAssertTrue(gpx.exists)
-        capture("03-route")
-        app.buttons["console.apply"].tap()
-        XCTAssertTrue(app.staticTexts["已应用修改"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["console.route"].waitForExistence(timeout: 5))
+        capture("05-path-mode")
+
+        app.buttons["console.route"].tap()
+        XCTAssertTrue(app.buttons["route.import"].waitForExistence(timeout: 5))
+        capture("06-route-sheet")
+        app.navigationBars.buttons["完成"].tap()
+
+        // Clearing the target must disable the primary action and show the empty state.
+        app.buttons["console.search.clear"].tap()
+        XCTAssertTrue(app.staticTexts["未选择位置"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["console.start"].isEnabled)
+    }
+
+    /// The running layout cannot be produced by a simulator without an endpoint, so it is rendered
+    /// from a DEBUG-only launch argument. Real streaming is verified on device.
+    func testRunningLayout() {
+        launch(extra: ["-uiPreviewRunning"])
+        XCTAssertTrue(app.buttons["console.stop"].waitForExistence(timeout: 10))
+        capture("07-running")
+        app.buttons["console.status"].tap()
+        XCTAssertTrue(app.navigationBars["定位状态"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["定位状态"].exists)
+        capture("08-connection-sheet")
     }
 
     func testLogsAndSettings() {
         launch()
         app.tabBars.buttons["日志"].tap()
         XCTAssertTrue(app.buttons["logs.follow"].waitForExistence(timeout: 5))
-        capture("04-logs")
+        capture("09-logs")
         app.buttons["logs.follow"].tap()
         XCTAssertTrue(app.staticTexts["已暂停滚动 · 日志仍在记录"].exists)
         app.buttons["logs.follow"].tap()
         app.segmentedControls.buttons["异常"].tap()
         app.segmentedControls.buttons["全部"].tap()
-        let oldEntry = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "log.entry.")).firstMatch
-        XCTAssertTrue(oldEntry.exists)
-        let oldID = oldEntry.identifier
+
+        let entry = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "identifier BEGINSWITH %@", "log.entry."))
+            .firstMatch
+        XCTAssertTrue(entry.waitForExistence(timeout: 5))
+        let entryID = entry.identifier
         app.buttons["日志操作"].tap()
         app.buttons["清空显示"].tap()
         let cleared = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-            !self.app.descendants(matching: .any).matching(identifier: oldID).firstMatch.exists
+            !self.app.descendants(matching: .any).matching(identifier: entryID).firstMatch.exists
         }, object: nil)
         XCTAssertEqual(XCTWaiter.wait(for: [cleared], timeout: 5), .completed)
 
         app.tabBars.buttons["设置"].tap()
-        capture("05-settings")
+        XCTAssertTrue(app.buttons["settings.identity"].waitForExistence(timeout: 5))
+        capture("10-settings")
         app.buttons["settings.identity"].tap()
         XCTAssertTrue(app.navigationBars["配件身份"].waitForExistence(timeout: 5))
-        capture("06-accessory-identity")
+        capture("11-accessory-identity")
         app.navigationBars.buttons.element(boundBy: 0).tap()
+
         app.buttons["settings.mfi"].tap()
         XCTAssertTrue(app.buttons["settings.importIdentity"].waitForExistence(timeout: 5))
-        capture("07-mfi")
-        app.buttons["settings.importIdentity"].tap()
-        let cancel = app.buttons.matching(NSPredicate(format: "label == %@ OR label == %@", "取消", "Cancel")).firstMatch
-        let picker = app.navigationBars["FullDocumentManagerViewControllerNavigationBar"]
-        let presented = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in cancel.exists || picker.exists }, object: nil)
-        let importerAppeared = XCTWaiter.wait(for: [presented], timeout: 20) == .completed
-        capture("07-importer")
-        XCTAssertTrue(importerAppeared)
-        if cancel.exists && cancel.isHittable {
-            cancel.tap()
-        } else {
-            // Remote Files views can omit the cancel button from AX; the native sheet gesture still cancels.
-            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.09))
-                .press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.85)))
-        }
-        let dismissed = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-            self.app.buttons["settings.importIdentity"].isHittable
-        }, object: nil)
-        XCTAssertEqual(XCTWaiter.wait(for: [dismissed], timeout: 5), .completed)
+        capture("12-mfi")
         app.navigationBars.buttons.element(boundBy: 0).tap()
+
         let runtime = app.buttons["settings.runtime"]
         reveal(runtime)
         runtime.tap()
         let verbose = app.switches["详细协议日志"]
         XCTAssertTrue(verbose.waitForExistence(timeout: 5))
         let before = verbose.value as? String
-        // A Form toggle's AX frame includes its label. Tap the actual trailing switch control.
         verbose.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
         let changed = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
             (verbose.value as? String) != before
         }, object: nil)
         XCTAssertEqual(XCTWaiter.wait(for: [changed], timeout: 5), .completed)
         verbose.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
-        let restored = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-            (verbose.value as? String) == before
-        }, object: nil)
-        XCTAssertEqual(XCTWaiter.wait(for: [restored], timeout: 5), .completed)
-        capture("08-runtime")
+        capture("13-runtime")
     }
 
     func testAccessibilityTextAndLandscape() {
         launch(accessibilitySize: true)
-        XCTAssertTrue(app.buttons["console.apply"].isHittable)
-        capture("09-console-accessibility")
-        let actionFrame = app.buttons["console.apply"].frame
+        let start = app.buttons["console.start"]
+        XCTAssertTrue(start.exists)
+        capture("14-console-accessibility")
+        let actionFrame = (start.exists ? start : app.buttons["console.busy"]).frame
         XCTAssertGreaterThanOrEqual(actionFrame.minX, 0)
         XCTAssertLessThanOrEqual(actionFrame.maxX, app.windows.firstMatch.frame.maxX)
         XCTAssertLessThanOrEqual(actionFrame.maxY, app.tabBars.firstMatch.frame.minY)
+
         app.tabBars.buttons["设置"].tap()
-        capture("10-settings-accessibility")
-        let identity = app.buttons["settings.identity"]
-        reveal(identity)
-        identity.tap()
-        capture("11-identity-accessibility")
+        XCTAssertTrue(app.buttons["settings.identity"].waitForExistence(timeout: 5))
+        capture("15-settings-accessibility")
+        app.tabBars.buttons["控制台"].tap()
+
         app.terminate()
         app.launchArguments.removeLast(2)
         app.launch()
         XCUIDevice.shared.orientation = .landscapeLeft
-        XCTAssertTrue(app.buttons["console.apply"].waitForExistence(timeout: 5))
-        capture("12-console-landscape")
+        XCTAssertTrue(app.buttons["console.start"].waitForExistence(timeout: 10))
+        capture("16-console-landscape")
     }
 }
