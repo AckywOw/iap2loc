@@ -68,10 +68,15 @@ final class InterfaceTests: XCTestCase {
         app.buttons["logs.follow"].tap()
         app.segmentedControls.buttons["异常"].tap()
         app.segmentedControls.buttons["全部"].tap()
-        // The iOS 26 menu host has nested AX buttons; use its visible centre, then verify the menu action.
-        app.buttons["日志操作"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        let oldEntry = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "log.entry.")).firstMatch
+        XCTAssertTrue(oldEntry.exists)
+        let oldID = oldEntry.identifier
+        app.buttons["日志操作"].tap()
         app.buttons["清空显示"].tap()
-        XCTAssertTrue(app.staticTexts["等待新的事件"].waitForExistence(timeout: 5))
+        let cleared = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            !self.app.descendants(matching: .any).matching(identifier: oldID).firstMatch.exists
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [cleared], timeout: 5), .completed)
 
         app.tabBars.buttons["设置"].tap()
         capture("05-settings")
@@ -84,10 +89,22 @@ final class InterfaceTests: XCTestCase {
         capture("07-mfi")
         app.buttons["settings.importIdentity"].tap()
         let cancel = app.buttons.matching(NSPredicate(format: "label == %@ OR label == %@", "取消", "Cancel")).firstMatch
-        let importerAppeared = cancel.waitForExistence(timeout: 20)
+        let picker = app.navigationBars["FullDocumentManagerViewControllerNavigationBar"]
+        let presented = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in cancel.exists || picker.exists }, object: nil)
+        let importerAppeared = XCTWaiter.wait(for: [presented], timeout: 20) == .completed
         capture("07-importer")
         XCTAssertTrue(importerAppeared)
-        cancel.tap()
+        if cancel.exists && cancel.isHittable {
+            cancel.tap()
+        } else {
+            // Remote Files views can omit the cancel button from AX; the native sheet gesture still cancels.
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.09))
+                .press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.85)))
+        }
+        let dismissed = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            self.app.buttons["settings.importIdentity"].isHittable
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [dismissed], timeout: 5), .completed)
         app.navigationBars.buttons.element(boundBy: 0).tap()
         let runtime = app.buttons["settings.runtime"]
         reveal(runtime)

@@ -7,6 +7,7 @@ struct LogView: View {
     @State private var timer: Timer?
     @State private var query = ""
     @State private var filter = "全部"
+    @State private var showActions = false
     @Environment(\.dynamicTypeSize) private var typeSize
 
     private var visibleLines: [LogLine] {
@@ -28,7 +29,9 @@ struct LogView: View {
                         LazyVStack(alignment: .leading, spacing: 0) {
                             if visibleLines.isEmpty { emptyState }
                             ForEach(visibleLines) { line in
-                                LogEntryView(line: line).id(line.id)
+                                LogEntryView(line: line)
+                                    .id(line.id)
+                                    .accessibilityIdentifier("log.entry.\(line.id)")
                             }
                             Color.clear.frame(height: 1).id("log.end")
                         }
@@ -67,26 +70,54 @@ struct LogView: View {
                     .accessibilityIdentifier("logs.follow")
                 }
                 ToolbarItem(placement: .topBarTrailing) {
-                    Menu {
-                        ShareLink(item: Log.exportText()) {
-                            Label("导出全部日志", systemImage: "square.and.arrow.up")
-                        }
-                        Button("清空显示", role: .destructive) {
-                            lines.removeAll()
-                            lastId = Log.snapshot().last?.id ?? 0
-                        }
-                    } label: {
+                    Button { showActions = true } label: {
                         Image(systemName: "ellipsis.circle")
                     }
                     .accessibilityLabel("日志操作")
                 }
             }
+            .sheet(isPresented: $showActions) { logActions }
             .onAppear(perform: start)
             .onDisappear {
                 timer?.invalidate()
                 timer = nil
             }
         }
+    }
+
+    private var logActions: some View {
+        NavigationStack {
+            ScrollView {
+                SectionCard(title: "导出与清理") {
+                    ShareLink(item: Log.exportText()) {
+                        Label("导出全部日志", systemImage: "square.and.arrow.up")
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .buttonStyle(SecondaryActionStyle())
+                    Button(role: .destructive) {
+                        lines.removeAll()
+                        lastId = Log.snapshot().last?.id ?? 0
+                        showActions = false
+                    } label: {
+                        Label("清空显示", systemImage: "trash")
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .buttonStyle(SecondaryActionStyle(destructive: true))
+                    HintText("清空仅移除当前显示。导出会保留缓冲区内的完整日志，包含筛选之外的记录。")
+                }
+                .padding(.horizontal, AppTheme.inset)
+            }
+            .background(AppTheme.background)
+            .navigationTitle("日志操作")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("完成") { showActions = false }
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
+        .presentationDragIndicator(.visible)
     }
 
     private var footerStatus: some View {
