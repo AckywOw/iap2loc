@@ -343,6 +343,8 @@ struct SettingsView: View {
         Section {
             Toggle("后台保活（定位后台模式）", isOn: setting(\.keepAlive))
             Toggle("详细协议日志", isOn: setting(\.verboseLog))
+                .toggleStyle(.switch)
+                .accessibilityIdentifier("settings.verbose")
             Toggle("实时活动", isOn: setting(\.liveActivities))
             Stepper("默认周期 \(model.settings.defaultRate) ms",
                     value: setting(\.defaultRate), in: 10...5000, step: 10)

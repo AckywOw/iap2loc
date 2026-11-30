@@ -236,15 +236,15 @@ final class InterfaceTests: XCTestCase {
         let runtime = app.buttons["settings.runtime"]
         reveal(runtime)
         runtime.tap()
-        let verbose = app.switches["详细协议日志"]
+        let verbose = app.switches["settings.verbose"]
         XCTAssertTrue(verbose.waitForExistence(timeout: 5))
         let before = verbose.value as? String
-        verbose.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+        verbose.tap()
         let changed = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
             (verbose.value as? String) != before
         }, object: nil)
         XCTAssertEqual(XCTWaiter.wait(for: [changed], timeout: 5), .completed)
-        verbose.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+        verbose.tap()
         capture("13-runtime")
     }
 

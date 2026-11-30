@@ -36,197 +36,113 @@ env:
   DOTNET_SKIP_FIRST_TIME_EXPERIENCE: 'true'
 
 jobs:
-  build:
-    name: Compile, test and package the IPA
-    runs-on: macos-15
-    timeout-minutes: 50
-    env:
-      # Explicitly compile the iOS 26 glass APIs; macos-15 still defaults to Xcode 16.4.
-      DEVELOPER_DIR: /Applications/Xcode_26.2.app/Contents/Developer
+  vectors:
+    runs-on: ubuntu-latest
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Show the toolchain
-        run: |
-          set -euo pipefail
-          test -d "$DEVELOPER_DIR"
-          xcodebuild -version
-          xcrun simctl list runtimes
-          swift --version
-          # The annotation is readable without the job log token, so the SDK the Liquid Glass
-          # branches were compiled against is part of the build record.
-          echo "::notice::Xcode $(xcodebuild -version | head -1); simulator SDK $(xcrun --sdk iphonesimulator --show-sdk-version); Swift $(swift --version | head -1)"
-
-      - name: Install XcodeGen
-        run: brew install xcodegen
-
-      - name: Install .NET 10
-        uses: actions/setup-dotnet@v4
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '10.0.x'
-
-      # The Swift port must stay byte-compatible with Protocol/*.cs. Regenerating the reference file
-      # from the current C# sources means a drifting C# protocol fails the Swift tests, not a release.
-      - name: Regenerate the golden vectors from the C# sources
-        run: |
-          set -euo pipefail
-          dotnet run --project android/tools/golden-vectors/GoldenVectors.csproj -c Release -- \
-            vectors ios/iap2locTests/Fixtures/csharp-vectors.json
-          git --no-pager diff --stat -- ios/iap2locTests/Fixtures/csharp-vectors.json || true
-
-      - name: Generate the Xcode project
-        working-directory: ios
-        run: xcodegen generate
-
-      - name: Build for the simulator
-        working-directory: ios
-        run: |
-          set -o pipefail
-          xcodebuild -project iap2loc.xcodeproj -scheme iap2loc -configuration Debug \
-            -destination 'generic/platform=iOS Simulator' -derivedDataPath build \
-            CODE_SIGNING_ALLOWED=NO build -quiet 2>&1 | tee "$RUNNER_TEMP/build.log"
-
-      # Compile errors are turned into check-run annotations: the job log itself is not readable
-      # without a token, and a failing build must be diagnosable from the API alone.
-      - name: Report the compile errors
-        if: failure()
-        shell: bash
-        run: |
-          set +e
-          log="$RUNNER_TEMP/build.log"
-          if [ ! -f "$log" ]; then echo "no build log"; exit 0; fi
-          grep -E "(error|warning): " "$log" | head -20 | while IFS= read -r line; do
-            echo "::error::$line"
-          done
-          echo "---- errors ----"
-          grep -E "(error|warning): " "$log" | head -40
-          echo "---- tail ----"
-          tail -40 "$log"
-          exit 0
-
-      - name: Pick an available iPhone simulator
-        id: simulator
-        shell: bash
-        run: |
-          set -euo pipefail
-          python3 scripts/ios/select-simulators.py "$GITHUB_OUTPUT"
-
-      - name: Compile the older SDK fallback
-        working-directory: ios
-        env:
-          DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
-        run: |
-          set -o pipefail
-          xcodebuild -project iap2loc.xcodeproj -scheme iap2loc -configuration Debug \
-            -destination 'generic/platform=iOS Simulator' -derivedDataPath build-legacy \
-            CODE_SIGNING_ALLOWED=NO build -quiet 2>&1 | tee "$RUNNER_TEMP/legacy-build.log"
-
-      - name: Unit tests
-        id: units
-        working-directory: ios
-        run: |
-          set -o pipefail
-          xcodebuild -project iap2loc.xcodeproj -scheme iap2loc -configuration Debug \
-            -destination 'id=${{ steps.simulator.outputs.udid }}' -derivedDataPath build \
-            -resultBundlePath build/TestResults.xcresult \
-            -parallel-testing-enabled NO \
-            -only-testing:iap2locTests \
-            CODE_SIGNING_ALLOWED=NO test 2>&1 | tee "$RUNNER_TEMP/test.log"
-
-      - name: UI tests on iOS 26 Liquid Glass
-        if: ${{ !cancelled() && (steps.units.outcome == 'success' || steps.units.outcome == 'failure') }}
-        working-directory: ios
-        run: |
-          set -o pipefail
-          xcodebuild -project iap2loc.xcodeproj -scheme iap2loc -configuration Debug \
-            -destination 'id=${{ steps.simulator.outputs.udid }}' -derivedDataPath build \
-            -resultBundlePath build/GlassResults.xcresult -only-testing:iap2locUITests \
-            -parallel-testing-enabled NO \
-            -test-timeouts-enabled YES -default-test-execution-time-allowance 300 \
-            CODE_SIGNING_ALLOWED=NO test 2>&1 | tee "$RUNNER_TEMP/glass-test.log"
-
-      - name: Upload intermediate glass test diagnostics
-        if: failure()
-        uses: actions/upload-artifact@v4
+      - run: dotnet run --project android/tools/golden-vectors/GoldenVectors.csproj -c Release -- vectors ios/iap2locTests/Fixtures/csharp-vectors.json
+      - uses: actions/upload-artifact@v4
         with:
-          name: iap2loc-ios-glass-test-log
-          path: ${{ runner.temp }}/glass-test.log
-          if-no-files-found: ignore
+          name: ios-protocol-vectors
+          path: ios/iap2locTests/Fixtures/csharp-vectors.json
           retention-days: 7
 
-      - name: UI tests on compact legacy iPhone
-        if: ${{ !cancelled() && (steps.units.outcome == 'success' || steps.units.outcome == 'failure') }}
+  compatibility:
+    name: Compile older SDK fallback
+    runs-on: macos-15
+    timeout-minutes: 15
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
+      HOMEBREW_NO_AUTO_UPDATE: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - run: command -v xcodegen || brew install xcodegen
+      - run: xcodegen generate
+        working-directory: ios
+      - run: xcodebuild -project iap2loc.xcodeproj -scheme iap2loc -configuration Debug -destination 'generic/platform=iOS Simulator' -derivedDataPath build-legacy CODE_SIGNING_ALLOWED=NO build -quiet
+        working-directory: ios
+
+  tests:
+    name: Test ${{ matrix.device }}
+    needs: vectors
+    runs-on: macos-15
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        device: [glass, compact]
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.2.app/Contents/Developer
+      HOMEBREW_NO_AUTO_UPDATE: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: ios-protocol-vectors
+          path: ios/iap2locTests/Fixtures
+      - run: command -v xcodegen || brew install xcodegen
+      - run: xcodegen generate
+        working-directory: ios
+      - name: Select simulator
+        id: simulator
+        run: python3 scripts/ios/select-simulators.py "$GITHUB_OUTPUT"
+      - name: Build tests once
         working-directory: ios
         run: |
           set -o pipefail
           xcodebuild -project iap2loc.xcodeproj -scheme iap2loc -configuration Debug \
-            -destination 'id=${{ steps.simulator.outputs.compact }}' -derivedDataPath build \
-            -resultBundlePath build/CompactResults.xcresult -only-testing:iap2locUITests \
-            -parallel-testing-enabled NO \
-            -test-timeouts-enabled YES -default-test-execution-time-allowance 300 \
-            CODE_SIGNING_ALLOWED=NO test 2>&1 | tee "$RUNNER_TEMP/compact-test.log"
-
-      - name: Export UI screenshots
+            -destination 'id=${{ matrix.device == 'glass' && steps.simulator.outputs.udid || steps.simulator.outputs.compact }}' \
+            -derivedDataPath build CODE_SIGNING_ALLOWED=NO build-for-testing -quiet 2>&1 | tee "$RUNNER_TEMP/build.log"
+      - name: Run unit and UI tests without rebuilding
+        working-directory: ios
+        run: |
+          set -o pipefail
+          xcodebuild -project iap2loc.xcodeproj -scheme iap2loc -configuration Debug \
+            -destination 'id=${{ matrix.device == 'glass' && steps.simulator.outputs.udid || steps.simulator.outputs.compact }}' \
+            -derivedDataPath build -resultBundlePath build/Results.xcresult \
+            -parallel-testing-enabled NO -test-timeouts-enabled YES \
+            -default-test-execution-time-allowance 150 -maximum-test-execution-time-allowance 180 \
+            CODE_SIGNING_ALLOWED=NO test-without-building 2>&1 | tee "$RUNNER_TEMP/test.log"
+      - name: Export screenshots and summary
         if: ${{ !cancelled() }}
         working-directory: ios
         run: |
-          for result in TestResults GlassResults CompactResults; do
-            if [ -d "build/$result.xcresult" ]; then
-              xcrun xcresulttool export attachments --path "build/$result.xcresult" --output-path "build/ui-screenshots/$result"
-              xcrun xcresulttool get test-results summary --path "build/$result.xcresult" > "build/ui-screenshots/$result/summary.json"
-            fi
-          done
-
-      # Screenshots are the acceptance evidence for the UI phases: a run that compiles and passes
-      # the tests but produces none of them is not a valid UI verification.
-      - name: Verify the UI screenshots
-        if: success()
-        run: |
           set -euo pipefail
-          for result in GlassResults CompactResults; do
-            count="$(find "ios/build/ui-screenshots/$result" -type f -name '*.png' | wc -l | tr -d ' ')"
-            echo "$result screenshots: $count"
-            if [ "$count" -lt 12 ]; then
-              echo "::error::expected at least 12 screenshots for $result, found $count"
-              exit 1
-            fi
-          done
-
-      - name: Upload UI screenshots
+          if [ -d build/Results.xcresult ]; then
+            xcrun xcresulttool export attachments --path build/Results.xcresult --output-path build/ui-screenshots
+            xcrun xcresulttool get test-results summary --path build/Results.xcresult > build/ui-screenshots/summary.json
+          fi
+      - name: Verify screenshot evidence
+        run: |
+          count="$(find ios/build/ui-screenshots -name '*.png' | wc -l | tr -d ' ')"
+          test "$count" -ge 12
+      - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v4
         with:
-          name: iap2loc-ios-ui-screenshots
+          name: ios-results-${{ matrix.device }}
           path: |
             ios/build/ui-screenshots/**/*.png
             ios/build/ui-screenshots/**/*.json
-            ios/build/ui-screenshots/**/*.txt
-          if-no-files-found: ignore
+            ${{ runner.temp }}/*.log
+          if-no-files-found: warn
           retention-days: 14
 
-      - name: Report the test failures
-        if: failure()
-        shell: bash
-        run: |
-          set +e
-          for name in test glass-test compact-test; do
-            log="$RUNNER_TEMP/$name.log"
-            if [ ! -f "$log" ]; then echo "no $name log"; continue; fi
-            echo "---- $name ($(wc -c < "$log") bytes) ----"
-            grep -E "(error: |Assertion Failure|Test Case .* failed)" "$log" | head -30 | while IFS= read -r line; do
-              echo "::error::$(echo "$line" | cut -c1-800)"
-            done
-            grep -E "(error|failed|Failed|FAILED)" "$log" | head -40
-            # The job log is not readable without a token, so the tail goes out as annotations.
-            tail -c 12000 "$log" > "$RUNNER_TEMP/$name.tail.txt"
-            split -b 3000 "$RUNNER_TEMP/$name.tail.txt" "$RUNNER_TEMP/$name.chunk."
-            for f in "$RUNNER_TEMP/$name".chunk.*; do
-              echo "::error::$(tr '\n' '|' < "$f" | tr -d '\r' | cut -c1-3000)"
-            done
-          done
-          exit 0
-
+  package:
+    name: Build and verify unsigned IPA
+    needs: [tests, compatibility]
+    runs-on: macos-15
+    timeout-minutes: 15
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.2.app/Contents/Developer
+      HOMEBREW_NO_AUTO_UPDATE: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - run: command -v xcodegen || brew install xcodegen
+      - run: xcodegen generate
+        working-directory: ios
       - name: Build the unsigned IPA
         working-directory: ios
         env:
@@ -283,16 +199,3 @@ jobs:
           if-no-files-found: error
           retention-days: 30
           compression-level: 0
-
-      - name: Upload the xcodebuild logs on failure
-        if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: iap2loc-ios-logs
-          path: |
-            ${{ runner.temp }}/build.log
-            ${{ runner.temp }}/legacy-build.log
-            ${{ runner.temp }}/*test.log
-            ios/**/build/Logs/**/*.xcactivitylog
-          if-no-files-found: ignore
-          retention-days: 7
