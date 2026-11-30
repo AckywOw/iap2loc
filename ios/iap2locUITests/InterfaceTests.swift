@@ -240,7 +240,11 @@ final class InterfaceTests: XCTestCase {
         XCTAssertTrue(verbose.waitForExistence(timeout: 5))
         let before = verbose.value as? String
         XCTAssertTrue(verbose.isHittable)
-        verbose.tap()
+        print("Runtime switch before tap: value=\(String(describing: before)), frame=\(verbose.frame), tree=\(verbose.debugDescription)")
+        // SwiftUI may expose the whole labelled row as the switch. Hit the trailing
+        // control in points instead of the row centre or a width-dependent fraction.
+        verbose.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 0.5))
+            .withOffset(CGVector(dx: -26, dy: 0)).tap()
         capture("26-runtime-toggled")
         let changed = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
             (verbose.value as? String) != before
@@ -251,7 +255,8 @@ final class InterfaceTests: XCTestCase {
         app.buttons["settings.runtime"].tap()
         XCTAssertTrue(verbose.waitForExistence(timeout: 5))
         XCTAssertEqual(verbose.value as? String, enabled, "运行偏好应在返回后保留")
-        verbose.tap()
+        verbose.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 0.5))
+            .withOffset(CGVector(dx: -26, dy: 0)).tap()
         let restored = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
             (verbose.value as? String) == before
         }, object: nil)
