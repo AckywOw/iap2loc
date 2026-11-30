@@ -144,6 +144,7 @@ jobs:
             -destination 'id=${{ steps.simulator.outputs.udid }}' -derivedDataPath build \
             -resultBundlePath build/TestResults.xcresult \
             -parallel-testing-enabled NO \
+            -only-testing:iap2locTests \
             CODE_SIGNING_ALLOWED=NO test 2>&1 | tee "$RUNNER_TEMP/test.log"
 
       - name: UI tests on compact iPhone
@@ -154,6 +155,7 @@ jobs:
             -destination 'id=${{ steps.simulator.outputs.compact }}' -derivedDataPath build \
             -resultBundlePath build/CompactResults.xcresult -only-testing:iap2locUITests \
             -parallel-testing-enabled NO \
+            -test-timeouts-enabled YES -default-test-execution-time-allowance 300 \
             CODE_SIGNING_ALLOWED=NO test 2>&1 | tee "$RUNNER_TEMP/compact-test.log"
 
       - name: Export UI screenshots
