@@ -68,7 +68,8 @@ jobs:
   tests:
     name: Test ${{ matrix.device }}
     needs: vectors
-    runs-on: macos-15-intel
+    # Run simulators natively on Apple Silicon; Intel remains suitable for compile-only jobs.
+    runs-on: macos-15
     timeout-minutes: 25
     strategy:
       fail-fast: false
@@ -89,6 +90,10 @@ jobs:
       - name: Select simulator
         id: simulator
         run: python3 scripts/ios/select-simulators.py "$GITHUB_OUTPUT"
+      - name: Start simulator while compiling
+        env:
+          SIMULATOR_ID: ${{ matrix.device == 'glass' && steps.simulator.outputs.udid || steps.simulator.outputs.compact }}
+        run: xcrun simctl boot "$SIMULATOR_ID"
       - name: Build tests once
         working-directory: ios
         run: |
