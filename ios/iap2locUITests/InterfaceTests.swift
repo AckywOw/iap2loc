@@ -148,7 +148,7 @@ final class InterfaceTests: XCTestCase {
         capture("28-offset-50m-zoomed-in")
         mapElement().pinch(withScale: 0.125, velocity: -2)
         capture("29-offset-50m-zoomed-out")
-        XCTAssertFalse(marker.exists)
+        XCTAssertTrue(marker.waitForExistence(timeout: 5), "a small offset range must retain a visible target marker")
         XCTAssertEqual(app.staticTexts["console.target.coordinates"].label, selected)
     }
 

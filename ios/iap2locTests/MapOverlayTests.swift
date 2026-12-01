@@ -41,7 +41,6 @@ final class MapOverlayTests: XCTestCase {
         XCTAssertEqual(first.count, 1)
         XCTAssertEqual(first.first?.radius ?? 0, 12, accuracy: 0.001)
         XCTAssertEqual(first.first?.coordinate.latitude ?? 0, point.latitude, accuracy: 1e-9)
-        XCTAssertFalse(map.annotations.contains { $0 is TargetAnnotation })
 
         // A new configured offset radius must resize the single ring, not stack a second one.
         coordinator.rebuild(on: map, target: point, route: [], mode: .point, showsTarget: true, offsetRadiusMeters: 40)
@@ -51,9 +50,18 @@ final class MapOverlayTests: XCTestCase {
         let ring = offsetCircles(map)[0]
         map.frame = CGRect(x: 0, y: 0, width: 390, height: 600)
         map.setRegion(MKCoordinateRegion(center: point, latitudinalMeters: 1000, longitudinalMeters: 1000), animated: false)
+        coordinator.mapView(map, regionDidChangeAnimated: false)
         let near = map.convert(MKCoordinateRegion(ring.boundingMapRect), toRectTo: map).width
+        XCTAssertFalse(map.annotations.contains { $0 is TargetAnnotation })
         map.setRegion(MKCoordinateRegion(center: point, latitudinalMeters: 10000, longitudinalMeters: 10000), animated: false)
+        coordinator.mapViewDidChangeVisibleRegion(map)
         let far = map.convert(MKCoordinateRegion(ring.boundingMapRect), toRectTo: map).width
+        XCTAssertEqual(map.annotations.filter { $0 is TargetAnnotation }.count, 1)
+        coordinator.mapView(map, regionDidChangeAnimated: false)
+        XCTAssertEqual(map.annotations.filter { $0 is TargetAnnotation }.count, 1, "camera callbacks must not stack markers")
+        map.setRegion(MKCoordinateRegion(center: point, latitudinalMeters: 500, longitudinalMeters: 500), animated: false)
+        coordinator.mapViewDidChangeVisibleRegion(map)
+        XCTAssertFalse(map.annotations.contains { $0 is TargetAnnotation }, "zooming back in restores ring-only rendering")
         XCTAssertGreaterThan(near, far * 3)
         XCTAssertEqual(ring.radius, 40, accuracy: 0.001)
 
@@ -62,10 +70,10 @@ final class MapOverlayTests: XCTestCase {
         XCTAssertTrue(offsetCircles(map).isEmpty)
         XCTAssertEqual(map.annotations.filter { $0 is TargetAnnotation }.count, 1)
 
-        // 开关开启且半径为零：没有虚假的最小圈，中心点仍然隐藏。
+        // 开关开启且半径为零：没有虚假的最小圈，恢复选点以免目标不可见。
         coordinator.rebuild(on: map, target: point, route: [], mode: .point, showsTarget: true, offsetRadiusMeters: 0)
         XCTAssertTrue(offsetCircles(map).isEmpty)
-        XCTAssertFalse(map.annotations.contains { $0 is TargetAnnotation })
+        XCTAssertEqual(map.annotations.filter { $0 is TargetAnnotation }.count, 1)
 
         // A cleared target must not keep a ring around a position that is no longer streamed.
         coordinator.rebuild(on: map, target: point, route: [], mode: .point, showsTarget: true, offsetRadiusMeters: 8)

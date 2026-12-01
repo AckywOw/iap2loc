@@ -148,13 +148,6 @@ struct MapPicker: UIViewRepresentable {
             mapView.removeAnnotations(annotations)
             mapView.removeOverlays(mapView.overlays.filter { $0 is MKPolyline })
 
-            if showsTarget && !(mode == .point && offsetRadiusMeters != nil) {
-                let pin = TargetAnnotation()
-                pin.coordinate = target
-                pin.title = mode == .path ? "路径起点" : "目标"
-                mapView.addAnnotation(pin)
-            }
-
             if showsTarget && mode == .path && route.count >= 2 {
                 let polyline = MKPolyline(coordinates: route, count: route.count)
                 mapView.addOverlay(polyline)
@@ -169,7 +162,28 @@ struct MapPicker: UIViewRepresentable {
             drawnMode = mode
             drawnShowsTarget = showsTarget
             drawnOffsetRadius = offsetRadiusMeters
+            updateTargetMarker(on: mapView)
             updateOverlap(on: mapView)
+        }
+
+        /// 范围小于原生圆点的屏幕尺寸时恢复选点；不放大真实地理范围。
+        private func updateTargetMarker(on mapView: MKMapView) {
+            guard let target = drawnTarget else { return }
+            var visible = drawnShowsTarget
+            if drawnMode == .point, let radius = drawnOffsetRadius, radius.isFinite, radius > 0 {
+                let circle = MKCircle(center: target, radius: radius)
+                let size = mapView.convert(MKCoordinateRegion(circle.boundingMapRect), toRectTo: mapView).size
+                visible = visible && min(abs(size.width), abs(size.height)) < TargetAnnotationView.diameter
+            }
+            let pins = mapView.annotations.filter { $0 is TargetAnnotation }
+            if visible && pins.isEmpty {
+                let pin = TargetAnnotation()
+                pin.coordinate = target
+                pin.title = drawnMode == .path ? "路径起点" : "目标"
+                mapView.addAnnotation(pin)
+            } else if !visible && !pins.isEmpty {
+                mapView.removeAnnotations(pins)
+            }
         }
 
         /// 以米为单位的真实地理范围，随地图缩放；半径为零时不绘制虚假的最小圈。
@@ -203,8 +217,13 @@ struct MapPicker: UIViewRepresentable {
         }
 
         func mapView(_ mapView: MKMapView, regionDidChangeAnimated animated: Bool) {
+            updateTargetMarker(on: mapView)
             updateOverlap(on: mapView)
             publishMapObservation(on: mapView)
+        }
+
+        func mapViewDidChangeVisibleRegion(_ mapView: MKMapView) {
+            updateTargetMarker(on: mapView)
         }
 
         private func publishMapObservation(on mapView: MKMapView) {
@@ -298,9 +317,9 @@ final class TargetAnnotation: MKPointAnnotation {}
 /// 与路径折线区分的随机偏移范围。
 final class OffsetCircle: MKCircle {}
 
-/// 与系统蓝点接近的目标标记；开启随机偏移时由独立范围圈代替。
+/// 与系统蓝点接近的目标标记；可辨识的随机范围圈替代中心点。
 private final class TargetAnnotationView: MKAnnotationView {
-    private static let diameter: CGFloat = 22
+    static let diameter: CGFloat = 22
     private let core = UIView()
     private let dot = UIView()
     var showsReportedCentre = false {

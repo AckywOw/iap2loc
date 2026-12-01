@@ -78,9 +78,11 @@ struct OnboardingView: View {
             }
             Button { showImporter = true } label: {
                 Label("从文件导入", systemImage: "folder")
+                    .foregroundStyle(AppTheme.accent)
                     .frame(maxWidth: .infinity, minHeight: 30)
             }
             .buttonStyle(.bordered).controlSize(.large)
+            .tint(AppTheme.accent)
             .buttonBorderShape(.automatic)
             .accessibilityIdentifier("onboarding.import")
             Text("可一次选择私钥和证书，也可以分次导入。导入后会自动检查文件是否匹配。")

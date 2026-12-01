@@ -10,6 +10,8 @@ struct LocationQuickControls: View {
 
     var body: some View {
         VStack(spacing: 18) {
+            offset
+            Divider().overlay(AppTheme.separator)
             parameter(title: "海拔", key: \.altitude, fallback: 0,
                       randomTitle: "随机海拔", randomKey: \.jitterAltitude, id: "altitude",
                       minimumKey: \.altitudeMin, maximumKey: \.altitudeMax,
@@ -19,8 +21,6 @@ struct LocationQuickControls: View {
                       randomTitle: "随机精度", randomKey: \.jitterAccuracy, id: "accuracy",
                       minimumKey: \.accuracyMin, maximumKey: \.accuracyMax,
                       defaultMinimum: 3, defaultMaximum: 12, floor: 0.1)
-            Divider().overlay(AppTheme.separator)
-            offset
         }
         .padding(.vertical, 6)
         .disabled(!model.targetSelected)
@@ -53,6 +53,7 @@ struct LocationQuickControls: View {
                                                set: { model.setQuickFlag(randomKey, value: $0) }))
                 .font(.subheadline).foregroundStyle(AppTheme.secondary)
                 .toggleStyle(.switch).tint(AppTheme.accent)
+                .padding(.trailing, 8)
                 .accessibilityIdentifier("console.quick.random\(id == "altitude" ? "Altitude" : "Accuracy")")
             if random {
                 rangeRow("最小", title: title, key: minimumKey, fallback: defaultMinimum,
@@ -121,6 +122,7 @@ struct LocationQuickControls: View {
                 model.setQuickParameter(\.jitter, value: $0 ? previousRadius : 0)
             }))
             .font(.subheadline.weight(.semibold)).toggleStyle(.switch).tint(AppTheme.accent)
+            .padding(.trailing, 8)
             .accessibilityIdentifier("console.quick.randomOffset")
             if offsetEnabled {
                 HStack {

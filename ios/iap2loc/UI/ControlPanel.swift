@@ -261,7 +261,6 @@ struct ControlPanel: View {
 
     private var details: some View {
         VStack(spacing: 12) {
-            Divider().overlay(AppTheme.separator)
             modePicker
             if model.draft.mode == .point {
                 pointDetails
