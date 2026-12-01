@@ -214,7 +214,9 @@ final class InterfaceTests: XCTestCase {
         reveal(copy)
         capture("30-location-coordinate-diagnostics")
         copy.tap()
-        XCTAssertTrue(app.staticTexts["已复制定位诊断"].waitForExistence(timeout: 5))
+        let copied = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "label == %@", "已复制定位诊断"), object: copy)
+        XCTAssertEqual(XCTWaiter.wait(for: [copied], timeout: 5), .completed)
     }
 
     func testParameterValidationAndCancel() {

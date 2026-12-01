@@ -170,6 +170,7 @@ struct ConnectionSheet: View {
 
 private struct CoordinateDiagnostics: View {
     @ObservedObject var model: AppModel
+    @State private var copied = false
 
     private func coordinate(_ point: GeoPoint) -> String {
         String(format: "%.8f, %.8f", point.latitude, point.longitude)
@@ -229,8 +230,11 @@ private struct CoordinateDiagnostics: View {
             Section {
                 Button {
                     UIPasteboard.general.string = report
-                    model.showToast("已复制定位诊断")
-                } label: { Label("复制定位诊断", systemImage: "doc.on.doc") }
+                    copied = true
+                } label: {
+                    Label(copied ? "已复制定位诊断" : "复制定位诊断",
+                          systemImage: copied ? "checkmark" : "doc.on.doc")
+                }
                 .accessibilityIdentifier("connection.copyCoordinates")
             } footer: {
                 Text("屏幕反算坐标仅用于核对蓝点的显示投影，不会用于定位下发或「已生效」判定。")
