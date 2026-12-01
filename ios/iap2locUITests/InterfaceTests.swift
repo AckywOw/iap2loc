@@ -74,9 +74,13 @@ final class InterfaceTests: XCTestCase {
             // activation point. Check geometry before asking it to synthesize a tap.
             return !frame.isEmpty && !frame.isNull && !frame.isInfinite && viewport.contains(frame)
         }
-        for _ in 0..<5 {
+        for _ in 0..<12 {
             if isVisible() { return }
-            details.swipeUp()
+            if element.exists && !element.frame.isEmpty && element.frame.midY < details.frame.midY {
+                details.swipeDown(velocity: .slow)
+            } else {
+                details.swipeUp(velocity: .slow)
+            }
         }
         XCTAssertTrue(isVisible(), "panel action must be fully visible before opening its sheet")
     }
@@ -131,6 +135,74 @@ final class InterfaceTests: XCTestCase {
         XCTAssertTrue(marker.exists)
         XCTAssertEqual(marker.frame.width, 22, accuracy: 1)
         XCTAssertEqual(marker.frame.height, 22, accuracy: 1)
+    }
+
+    private func checkOnboarding(appearance: String, prefix: String) {
+        launch()
+        openAppearance()
+        app.buttons["appearance.\(appearance)"].tap()
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        let entry = app.buttons["settings.onboarding"]
+        reveal(entry)
+        entry.tap()
+        XCTAssertTrue(app.navigationBars["新手引导 1/3"].waitForExistence(timeout: 5))
+        let consent = app.switches["onboarding.consent"]
+        reveal(consent)
+        let native = consent.switches.firstMatch
+        (native.exists ? native : consent).tap()
+        capture("\(prefix)-onboarding-introduction")
+        app.buttons["onboarding.next"].tap()
+        XCTAssertTrue(app.buttons["onboarding.import"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.staticTexts["它是怎么工作的"].exists)
+        capture("\(prefix)-onboarding-identity")
+        app.buttons["onboarding.next"].tap()
+        XCTAssertTrue(app.navigationBars["新手引导 3/3"].waitForExistence(timeout: 5))
+        capture("\(prefix)-onboarding-system-location")
+        app.buttons["onboarding.next"].tap()
+        XCTAssertTrue(app.buttons["settings.onboarding"].waitForExistence(timeout: 5))
+    }
+
+    func testOnboardingLight() { checkOnboarding(appearance: "light", prefix: "31") }
+    func testOnboardingDark() { checkOnboarding(appearance: "dark", prefix: "32") }
+
+    func testSingleLocationTapKeepsTheSelectedCoordinate() {
+        launch()
+        selectCoordinate()
+        let target = app.staticTexts["console.target.coordinates"]
+        let previous = target.label
+        app.buttons["console.device"].tap()
+        XCTAssertEqual(target.label, previous, "single tap must not replace the selected coordinate")
+        let hint = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "label CONTAINS %@", "双击使用当前位置")).firstMatch
+        XCTAssertTrue(hint.waitForExistence(timeout: 5))
+        capture("33-location-single-tap")
+    }
+
+    func testQuickParametersStayInSyncWithFullForm() {
+        launch()
+        selectCoordinate()
+        let altitude = app.descendants(matching: .any).matching(identifier: "console.quick.altitude").firstMatch
+        revealPanelAction(altitude)
+        XCTAssertGreaterThanOrEqual(altitude.buttons.count, 2)
+        altitude.buttons.element(boundBy: 0).tap()
+        let config = app.buttons["console.config"]
+        revealPanelAction(config)
+        openSheet(config, expecting: app.textFields["config.field.海拔 m"])
+        let value = Double(app.textFields["config.field.海拔 m"].value as? String ?? "") ?? 0
+        XCTAssertEqual(abs(value), 1, accuracy: 0.01)
+        let accuracy = app.textFields["config.field.精度 m"]
+        accuracy.tap()
+        let previous = accuracy.value as? String ?? ""
+        accuracy.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: previous.count) + "42")
+        app.buttons["config.apply"].tap()
+        revealPanelAction(altitude)
+        capture("34-quick-parameters")
+        let precision = app.descendants(matching: .any).matching(identifier: "console.quick.accuracy").firstMatch
+        revealPanelAction(precision)
+        let showsValue = precision.label.contains("42") ||
+            (precision.value as? String)?.contains("42") == true ||
+            precision.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "42")).firstMatch.exists
+        XCTAssertTrue(showsValue, "the full form must update the quick precision control")
     }
 
     func testConsoleSelectionPathAndSearch() {

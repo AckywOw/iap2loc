@@ -16,6 +16,7 @@ struct MapPicker: UIViewRepresentable {
     var accuracyMeters: Double? = nil
     var onMapLocationChange: ((MapLocationObservation?) -> Void)? = nil
     /// Increment to ask the map to centre on the target again.
+    var cameraCenter: CLLocationCoordinate2D? = nil
     var recenterToken: Int
     /// SwiftUI glass surfaces render above the map. Never treat their touches as map selection.
     var allowsSelection = true
@@ -63,8 +64,8 @@ struct MapPicker: UIViewRepresentable {
 
         if context.coordinator.lastRecenterToken != recenterToken {
             context.coordinator.lastRecenterToken = recenterToken
-            mapView.setRegion(MKCoordinateRegion(center: target, latitudinalMeters: 4000, longitudinalMeters: 4000),
-                              animated: !UIAccessibility.isReduceMotionEnabled)
+            context.coordinator.recenter(on: mapView, target: target, cameraCenter: cameraCenter,
+                                         animated: !UIAccessibility.isReduceMotionEnabled)
         }
 
         context.coordinator.rebuild(on: mapView, target: target, route: route, mode: mode,
@@ -87,6 +88,16 @@ struct MapPicker: UIViewRepresentable {
             self.parent = parent
         }
 
+        func recenter(on mapView: MKMapView, target: CLLocationCoordinate2D,
+                      cameraCenter: CLLocationCoordinate2D?, animated: Bool) {
+            if let cameraCenter {
+                mapView.setCenter(cameraCenter, animated: animated)
+            } else {
+                mapView.setRegion(MKCoordinateRegion(center: target, latitudinalMeters: 4000,
+                                                     longitudinalMeters: 4000), animated: animated)
+            }
+        }
+
         private func canSelect(at point: CGPoint) -> Bool {
             parent.allowsSelection && (parent.selectionBounds?.contains(point) ?? false) &&
                 !parent.excludedRegions.contains { $0.contains(point) }
@@ -97,6 +108,11 @@ struct MapPicker: UIViewRepresentable {
             while let view = hitView {
                 if view is MKAnnotationView { return false }
                 hitView = view.superview
+            }
+            if let mapView, let view = mapView.view(for: mapView.userLocation), !view.isHidden {
+                let location = touch.location(in: mapView)
+                let centre = view.convert(CGPoint(x: view.bounds.midX, y: view.bounds.midY), to: mapView)
+                if hypot(location.x - centre.x, location.y - centre.y) <= 16 { return false }
             }
             guard let window = mapView?.window else { return false }
             return canSelect(at: touch.location(in: window))
@@ -178,6 +194,12 @@ struct MapPicker: UIViewRepresentable {
             publishMapObservation(on: mapView)
         }
 
+        func mapView(_ mapView: MKMapView, didSelect view: MKAnnotationView) {
+            if view.annotation is MKUserLocation, let annotation = view.annotation {
+                mapView.deselectAnnotation(annotation, animated: false)
+            }
+        }
+
         func mapView(_ mapView: MKMapView, didAdd views: [MKAnnotationView]) {
             if views.contains(where: { $0.annotation is MKUserLocation }) {
                 publishMapObservation(on: mapView)
@@ -251,7 +273,8 @@ struct MapPicker: UIViewRepresentable {
                 view.tintColor = .systemBlue
                 view.displayPriority = .required
                 view.zPriority = .max
-                view.canShowCallout = true
+                view.canShowCallout = false
+                view.isEnabled = false
                 view.accessibilityIdentifier = "console.reported.marker"
                 view.accessibilityLabel = "系统定位"
                 let fix = (annotation as? MKUserLocation)?.location.flatMap { ReportedLocation($0) }

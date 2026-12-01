@@ -88,6 +88,8 @@ final class MapOverlayTests: XCTestCase {
         let map = MKMapView()
         let view = try XCTUnwrap(coordinator.mapView(map, viewFor: map.userLocation))
         XCTAssertTrue(view is MKUserLocationView)
+        XCTAssertFalse(view.canShowCallout)
+        XCTAssertFalse(view.isEnabled, "tapping a system dot must not open the avatar")
         XCTAssertEqual(view.accessibilityIdentifier, "console.reported.marker")
         XCTAssertTrue(view.isHidden, "no native fix means no invented user marker")
         XCTAssertNil(map.userLocation.location)
@@ -115,6 +117,25 @@ final class MapOverlayTests: XCTestCase {
             markerCoordinate: CLLocationCoordinate2D(latitude: 1000, longitude: 1000)))
         XCTAssertNil(sample.markerPoint)
         XCTAssertEqual(sample.fix.latitude, 31.2304)
+    }
+
+    func testCameraRecenterPreservesTargetAndZoom() throws {
+        let target = CLLocationCoordinate2D(latitude: 31.2304, longitude: 121.4737)
+        let system = CLLocationCoordinate2D(latitude: 31.24, longitude: 121.49)
+        let picker = MapPicker(target: target, route: [], mode: .point, recenterToken: 0,
+                               onTap: { _ in }, onLongPress: { _ in })
+        let coordinator = picker.makeCoordinator()
+        let map = MKMapView(frame: CGRect(x: 0, y: 0, width: 390, height: 600))
+        coordinator.rebuild(on: map, target: target, route: [], mode: .point, showsTarget: true)
+        map.setRegion(MKCoordinateRegion(center: target, latitudinalMeters: 2000, longitudinalMeters: 2000), animated: false)
+        let span = map.region.span.longitudeDelta
+        coordinator.recenter(on: map, target: target, cameraCenter: system, animated: false)
+        XCTAssertEqual(map.centerCoordinate.latitude, system.latitude, accuracy: 1e-5)
+        XCTAssertEqual(map.centerCoordinate.longitude, system.longitude, accuracy: 1e-5)
+        XCTAssertEqual(map.region.span.longitudeDelta, span, accuracy: 1e-5)
+        let pin = try XCTUnwrap(map.annotations.first { $0 is TargetAnnotation })
+        XCTAssertEqual(pin.coordinate.latitude, target.latitude)
+        XCTAssertEqual(pin.coordinate.longitude, target.longitude)
     }
 
 }

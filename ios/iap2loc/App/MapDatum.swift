@@ -17,16 +17,18 @@ struct MapDatum: Equatable {
     /// update cadence, provided its observation was taken after that target was selected.
     @discardableResult
     mutating func observe(system: ReportedLocation?, map: ReportedLocation?,
-                          stationaryTargetSince: Date? = nil, now: Date = Date()) -> Bool {
-        guard let system, let map, system.isFresh(at: now), map.isFresh(at: now),
-              system.accuracy <= 25, map.accuracy <= 25,
-              system.producedByAccessory == map.producedByAccessory else { return false }
+                          stationaryTargetSince: Date? = nil, stationarySystemSince: Date? = nil, now: Date = Date()) -> Bool {
+        guard let system, let map, system.isVisible(at: now), map.isVisible(at: now),
+              Self.sourcesCanMatch(system, map) else { return false }
         let simultaneous = abs(system.timestamp.timeIntervalSince(map.timestamp)) <= 2
         let stationary = stationaryTargetSince.map {
             system.producedByAccessory == true && map.producedByAccessory == true &&
                 min(system.timestamp, map.timestamp) >= $0
         } ?? false
-        guard simultaneous || stationary else { return false }
+        let observedStationary = stationarySystemSince.map {
+            min(system.timestamp, map.timestamp) >= $0
+        } ?? false
+        guard simultaneous || stationary || observedStationary else { return false }
         let directError = Geo.distance(system.point, map.point)
         let shifted = Gcj02.fromWgs(system.point)
         // Where both representations coincide there is no evidence to change an existing policy.
@@ -39,6 +41,40 @@ struct MapDatum: Equatable {
         guard candidate != confirmedProjection else { return false }
         confirmedProjection = candidate
         return true
+    }
+
+    private static func sourcesCanMatch(_ system: ReportedLocation, _ map: ReportedLocation) -> Bool {
+        // Missing metadata is not evidence of a different provider. An explicit contradiction is.
+        guard let systemSource = system.producedByAccessory, let mapSource = map.producedByAccessory else { return true }
+        return systemSource == mapSource
+    }
+
+    /// Pair real samples before comparing representations; no accessory session is required.
+    static func matchingSystemFix(in history: [ReportedLocation], for map: ReportedLocation,
+                                  now: Date = Date()) -> (fix: ReportedLocation, stationarySince: Date?)? {
+        guard map.isFresh(at: now) else { return nil }
+        let usable = history.filter {
+            $0.isVisible(at: now) && sourcesCanMatch($0, map)
+        }.sorted { $0.timestamp < $1.timestamp }
+        guard let nearest = usable.min(by: {
+            abs($0.timestamp.timeIntervalSince(map.timestamp)) < abs($1.timestamp.timeIntervalSince(map.timestamp))
+        }) else { return nil }
+        if abs(nearest.timestamp.timeIntervalSince(map.timestamp)) <= 2 { return (nearest, nil) }
+        guard let anchor = usable.lastIndex(where: { $0.timestamp <= map.timestamp }) else { return nil }
+        let window = Array(usable[anchor...])
+        guard window.count >= 2, let first = window.first, let last = window.last,
+              first.timestamp <= map.timestamp, last.timestamp.timeIntervalSince(now) >= -5,
+              window.allSatisfy({ Geo.distance($0.point, last.point) <= 3 }),
+              zip(window, window.dropFirst()).allSatisfy({ $1.timestamp.timeIntervalSince($0.timestamp) <= 5 }) else {
+            return nil
+        }
+        return (last, first.timestamp)
+    }
+
+    @discardableResult
+    mutating func observe(systemHistory: [ReportedLocation], map: ReportedLocation?, now: Date = Date()) -> Bool {
+        guard let map, let pair = Self.matchingSystemFix(in: systemHistory, for: map, now: now) else { return false }
+        return observe(system: pair.fix, map: map, stationarySystemSince: pair.stationarySince, now: now)
     }
 
     func wgs(fromMap coordinate: CLLocationCoordinate2D) -> GeoPoint {

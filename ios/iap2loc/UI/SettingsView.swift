@@ -67,6 +67,7 @@ struct SettingsView: View {
                     Button { showOnboarding = true } label: {
                         SettingsLinkLabel(title: "新手引导", detail: "从导入身份到验证定位", symbol: "sparkles")
                     }
+                    .accessibilityIdentifier("settings.onboarding")
                     Button { showHelp = true } label: {
                         SettingsLinkLabel(title: "使用说明", detail: "连接流程与常见问题", symbol: "book")
                     }

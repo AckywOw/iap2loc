@@ -50,3 +50,15 @@ struct MapLocationObservation: Equatable {
         }
     }
 }
+
+/// Bounded foreground observation history, used to pair MapKit's slower updates by timestamp.
+struct LocationFixHistory {
+    private(set) var fixes: [ReportedLocation] = []
+    mutating func record(_ observations: [ReportedLocation], now: Date = Date()) {
+        fixes.removeAll { !$0.isFresh(at: now) }
+        for fix in observations where fix.isFresh(at: now) && !fixes.contains(fix) { fixes.append(fix) }
+        fixes.sort { $0.timestamp < $1.timestamp }
+        if fixes.count > 512 { fixes.removeFirst(fixes.count - 512) }
+    }
+    mutating func clear() { fixes.removeAll() }
+}

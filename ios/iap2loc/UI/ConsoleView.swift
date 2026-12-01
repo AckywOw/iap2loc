@@ -109,6 +109,7 @@ struct ConsoleView: View {
             showsSystemLocation: model.reporter.isAuthorized && model.reportedLocation != nil,
             accuracyMeters: model.target.resolvedAccuracy,
             onMapLocationChange: { model.recordMapLocation($0) },
+            cameraCenter: model.mapCameraCenter,
             recenterToken: model.mapRecenterToken,
             allowsSelection: !(showSearch || showConnection || showConfig || showRoute || showFavoritePrompt),
             selectionBounds: mapViewport,
@@ -280,19 +281,21 @@ struct ConsoleView: View {
             .accessibilityLabel("回到目标位置")
             .accessibilityIdentifier("console.recenter")
 
-            Button {
-                model.useDeviceLocation()
-            } label: {
-                Image(systemName: "location.fill")
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(AppTheme.accent)
-                    .frame(width: 44, height: 44)
-                    .contentShape(Circle())
-                    .liquidGlass(in: Circle(), interactive: true)
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("使用当前位置")
-            .accessibilityIdentifier("console.device")
+            Image(systemName: "location.fill")
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(AppTheme.accent)
+                .frame(width: 44, height: 44)
+                .contentShape(Circle())
+                .liquidGlass(in: Circle(), interactive: true)
+                .gesture(TapGesture(count: 2).onEnded { model.useDeviceLocation() }
+                    .exclusively(before: TapGesture().onEnded { model.recenterOnDeviceLocation() }))
+                .accessibilityElement(children: .ignore)
+                .accessibilityAddTraits(.isButton)
+                .accessibilityLabel("回到系统定位")
+                .accessibilityHint("轻点回中，双击使用当前位置")
+                .accessibilityAction { model.recenterOnDeviceLocation() }
+                .accessibilityAction(named: Text("使用当前位置")) { model.useDeviceLocation() }
+                .accessibilityIdentifier("console.device")
           }
         }
         .mapChromeRegion()

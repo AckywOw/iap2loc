@@ -120,6 +120,7 @@ final class AppModel: ObservableObject {
     @Published var targetSelected = false
     /// Bumped when the camera should go back to the target (home fix, search, favorites, button).
     @Published var mapRecenterToken = 0
+    @Published private(set) var mapCameraCenter: CLLocationCoordinate2D?
     /// MapKit observations stay separate from CLLocationManager and all streaming state.
     @Published private(set) var mapLocationObservation: MapLocationObservation?
     @Published private(set) var mapDatum = MapDatum()
@@ -139,6 +140,7 @@ final class AppModel: ObservableObject {
     private var homeApplied = false
     private var userMovedTarget = false
     private var awaitingDeviceLocation = false
+    private var awaitingDeviceCamera = false
     private var cancellables = Set<AnyCancellable>()
 
     deinit {
@@ -173,6 +175,7 @@ final class AppModel: ObservableObject {
     func recordMapLocation(_ observation: MapLocationObservation?) {
         if mapLocationObservation != observation { mapLocationObservation = observation }
         refreshMapDatum()
+        finishDeviceCameraRequest()
     }
 
     private func refreshMapDatum() {
@@ -180,8 +183,15 @@ final class AppModel: ObservableObject {
         let stationarySince: Date? = target.mode == .point && hasRunningSession &&
             system.map { Geo.distance(targetPoint, $0.point) <= 2 } == true ? targetCoordinateChangedAt : nil
         var verified = mapDatum
-        guard verified.observe(system: system, map: mapLocationObservation?.fix,
-                               stationaryTargetSince: stationarySince) else { return }
+        let changed: Bool
+        if let map = mapLocationObservation?.fix,
+           let pair = MapDatum.matchingSystemFix(in: reporter.history.fixes, for: map) {
+            changed = verified.observe(system: pair.fix, map: map, stationarySystemSince: pair.stationarySince)
+        } else {
+            changed = verified.observe(system: system, map: mapLocationObservation?.fix,
+                                       stationaryTargetSince: stationarySince)
+        }
+        guard changed else { return }
         let previous = mapDatum
         mapDatum = verified
         places = []
@@ -213,8 +223,10 @@ final class AppModel: ObservableObject {
         }
         if rebased {
             let pendingDeviceFix = awaitingDeviceLocation
+            let pendingCamera = awaitingDeviceCamera
             applyDraft(quiet: true)
             awaitingDeviceLocation = pendingDeviceFix
+            awaitingDeviceCamera = pendingCamera
         }
     }
 
@@ -335,13 +347,14 @@ final class AppModel: ObservableObject {
         target = manager.target.snapshot()
         sessions = manager.list().map(SessionSnapshot.init)
         refreshMapDatum()
+        finishDeviceCameraRequest()
 
         if awaitingDeviceLocation, let fix = reportedLocation {
             let location = CLLocation(latitude: fix.latitude, longitude: fix.longitude)
             awaitingDeviceLocation = false
             let point = MapDatum.wgs(fromDevice: location)
             setPoint(latitude: point.latitude, longitude: point.longitude, name: "当前位置")
-            mapRecenterToken += 1
+            recenterOnTarget()
         } else if awaitingDeviceLocation, let detail = reporter.detail {
             awaitingDeviceLocation = false
             showToast(detail)
@@ -357,7 +370,7 @@ final class AppModel: ObservableObject {
             applyDraft(quiet: true)
             targetName = "当前位置"
             targetSelected = true
-            mapRecenterToken += 1
+            recenterOnTarget()
         }
 
         accessory.refresh(snapshots: sessions)
@@ -454,6 +467,7 @@ final class AppModel: ObservableObject {
 
         // An explicit edit supersedes an outstanding "use current location" request.
         awaitingDeviceLocation = false
+        awaitingDeviceCamera = false
         var update = TargetUpdate()
         update.mode = draft.mode
         // Manual fields are WGS-84; conversion only occurs at native map boundaries.
@@ -507,6 +521,8 @@ final class AppModel: ObservableObject {
     /// Used by the map, favorites and place search: everything applies immediately.
     func setPoint(latitude: Double, longitude: Double, altitude: Double? = nil, name: String? = nil) {
         mapTargetSelection = nil
+        awaitingDeviceCamera = false
+        mapCameraCenter = nil
         draft.latitude = String(format: "%.6f", latitude)
         draft.longitude = String(format: "%.6f", longitude)
         if let altitude { draft.altitude = String(format: "%.1f", altitude) }
@@ -531,6 +547,7 @@ final class AppModel: ObservableObject {
 
     /// Only this explicit action copies the observed system fix to the editable target.
     func useDeviceLocation() {
+        awaitingDeviceCamera = false
         guard let fix = reportedLocation else {
             awaitingDeviceLocation = true
             reporter.requestFix()
@@ -538,11 +555,54 @@ final class AppModel: ObservableObject {
             return
         }
         setPoint(latitude: fix.latitude, longitude: fix.longitude, name: "当前位置")
-        mapRecenterToken += 1
+        recenterOnTarget()
     }
 
     func recenterOnTarget() {
+        awaitingDeviceCamera = false
+        mapCameraCenter = nil
         mapRecenterToken += 1
+    }
+
+    private var deviceCameraCenter: CLLocationCoordinate2D? {
+        if let fix = mapLocationObservation?.fix, fix.isVisible(at: Date()) { return fix.coordinate }
+        return reportedLocation.map { mapDatum.map($0.point) }
+    }
+
+    /// Single activation affects the camera only, including when the first fix arrives later.
+    func recenterOnDeviceLocation() {
+        awaitingDeviceLocation = false
+        userMovedTarget = true
+        if let center = deviceCameraCenter {
+            awaitingDeviceCamera = false
+            mapCameraCenter = center
+            mapRecenterToken += 1
+            showToast("双击使用当前位置")
+        } else if reporter.isAuthorized {
+            awaitingDeviceCamera = true
+            reporter.requestFix()
+            showToast("正在获取系统定位；双击使用当前位置")
+        } else {
+            showToast("请先允许定位权限；双击使用当前位置")
+        }
+    }
+
+    private func finishDeviceCameraRequest() {
+        guard awaitingDeviceCamera, let center = deviceCameraCenter else { return }
+        awaitingDeviceCamera = false
+        mapCameraCenter = center
+        mapRecenterToken += 1
+    }
+
+    func setQuickParameter(_ key: WritableKeyPath<TargetDraft, String>, value: Double) {
+        guard value.isFinite else { return }
+        draft[keyPath: key] = String(format: "%.1f", value)
+        applyDraft(quiet: true)
+    }
+
+    func setQuickFlag(_ key: WritableKeyPath<TargetDraft, Bool>, value: Bool) {
+        draft[keyPath: key] = value
+        applyDraft(quiet: true)
     }
 
     func setMode(_ mode: TargetMode) {
@@ -639,7 +699,7 @@ final class AppModel: ObservableObject {
                  altitude: favorite.altitude, name: favorite.name)
         if let accuracy = favorite.accuracy { draft.accuracy = String(format: "%.1f", accuracy) }
         applyDraft(quiet: true)
-        mapRecenterToken += 1
+        recenterOnTarget()
     }
 
     // MARK: - Search
@@ -673,7 +733,7 @@ final class AppModel: ObservableObject {
             native: $0, applied: GeoPoint(target.latitude, target.longitude)) }
         placeQuery = place.name
         places = []
-        mapRecenterToken += 1
+        recenterOnTarget()
     }
 
     // MARK: - Identity

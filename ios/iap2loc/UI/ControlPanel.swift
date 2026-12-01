@@ -314,9 +314,55 @@ struct ControlPanel: View {
             }
             HStack(spacing: 10) {
                 metric("海拔", String(format: "%.0f m", model.target.resolvedAltitude ?? 0))
-                metric("速度", String(format: "%.1f m/s", model.target.speed ?? 0))
+                metric("精度", model.target.resolvedAccuracy.map { String(format: "%.1f m", $0) } ?? "自动")
+                    .accessibilityIdentifier("console.metric.accuracy")
+            }
+            quickControls
+        }
+    }
+
+    private var quickControls: some View {
+        VStack(spacing: 12) {
+            Divider().overlay(AppTheme.separator)
+            quickStepper("海拔", key: \.altitude, fallback: 0, step: 1, minimum: nil, id: "altitude")
+                .disabled(model.draft.jitterAltitude)
+            quickToggle("随机海拔", key: \.jitterAltitude, id: "randomAltitude")
+            quickStepper("精度", key: \.accuracy, fallback: 5, step: 1, minimum: 0.5, id: "accuracy")
+                .disabled(model.draft.jitterAccuracy)
+            quickToggle("随机精度", key: \.jitterAccuracy, id: "randomAccuracy")
+            quickStepper("偏移半径", key: \.jitter, fallback: 0, step: 5, minimum: 0, id: "jitter")
+            Text("调整后立即应用。偏移半径为 0 时关闭随机偏移；随机范围可在「定位参数」中设置。")
+                .font(.caption).foregroundStyle(AppTheme.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .disabled(!model.targetSelected)
+    }
+
+    private func quickStepper(_ title: String, key: WritableKeyPath<TargetDraft, String>, fallback: Double,
+                              step: Double, minimum: Double?, id: String) -> some View {
+        let automatic = id == "accuracy" && (Double(model.draft[keyPath: key]) ?? 0) <= 0
+        let current = automatic ? fallback : (Double(model.draft[keyPath: key]) ?? fallback)
+        func adjust(_ delta: Double) {
+            let raw = Double(model.draft[keyPath: key]) ?? fallback
+            let latest = id == "accuracy" && raw <= 0 ? fallback : raw
+            model.setQuickParameter(key, value: max(minimum ?? -Double.greatestFiniteMagnitude, latest + delta))
+        }
+        return Stepper(onIncrement: { adjust(step) }, onDecrement: { adjust(-step) }) {
+            HStack {
+                Text(title).font(.subheadline)
+                Spacer(minLength: 4)
+                Text(automatic ? "自动" : String(format: "%.1f m", current)).font(.system(.subheadline, design: .monospaced))
+                    .foregroundStyle(AppTheme.secondary)
             }
         }
+        .accessibilityIdentifier("console.quick.\(id)")
+    }
+
+    private func quickToggle(_ title: String, key: WritableKeyPath<TargetDraft, Bool>, id: String) -> some View {
+        Toggle(title, isOn: Binding(get: { model.draft[keyPath: key] },
+                                   set: { model.setQuickFlag(key, value: $0) }))
+            .font(.subheadline).toggleStyle(.switch).tint(AppTheme.accent)
+            .accessibilityIdentifier("console.quick.\(id)")
     }
 
     private var pathDetails: some View {
