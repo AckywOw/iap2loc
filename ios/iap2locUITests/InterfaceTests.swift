@@ -66,10 +66,18 @@ final class InterfaceTests: XCTestCase {
         expandPanel()
         let details = app.scrollViews["console.panel.details"]
         XCTAssertTrue(details.waitForExistence(timeout: 5))
+        func visibleViewport() -> CGRect {
+            let window = app.windows.firstMatch.frame
+            let action = app.buttons["console.start"].frame
+            let bottom = app.tabBars.firstMatch.frame.minY - 16
+            let visibleCard = CGRect(x: window.minX, y: action.maxY + 12,
+                                     width: window.width, height: max(0, bottom - action.maxY - 12))
+            return details.frame.intersection(visibleCard)
+        }
         func isVisible() -> Bool {
             guard element.exists else { return false }
             let frame = element.frame
-            let viewport = details.frame.intersection(app.windows.firstMatch.frame)
+            let viewport = visibleViewport()
             // XCUITest can throw while resolving an offscreen SwiftUI control's
             // activation point. Check geometry before asking it to synthesize a tap.
             return !frame.isEmpty && !frame.isNull && !frame.isInfinite && viewport.contains(frame)
@@ -77,17 +85,24 @@ final class InterfaceTests: XCTestCase {
         for _ in 0..<12 {
             if isVisible() { return }
             if element.exists && !element.frame.isEmpty {
-                let viewport = details.frame.intersection(app.windows.firstMatch.frame)
+                let viewport = visibleViewport()
                 let frame = element.frame
                 let delta = frame.minY < viewport.minY ? min(80, viewport.minY - frame.minY + 12)
                     : -min(80, max(20, frame.maxY - viewport.maxY + 12))
-                let start = details.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-                start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: delta)))
+                let start = app.coordinate(withNormalizedOffset: .zero)
+                    .withOffset(CGVector(dx: viewport.midX, dy: viewport.midY))
+                let distance = min(abs(delta), max(20, viewport.height / 2 - 8)) * (delta < 0 ? -1 : 1)
+                start.press(forDuration: 0.1,
+                            thenDragTo: start.withOffset(CGVector(dx: 0, dy: distance)),
+                            withVelocity: .slow, thenHoldForDuration: 0.2)
             } else {
                 details.swipeUp(velocity: .slow)
             }
         }
-        if !isVisible() { capture("panel-action-not-visible") }
+        if !isVisible() {
+            print("Unreachable panel control: \(element.frame); scroll: \(details.frame); visible: \(visibleViewport())")
+            capture("panel-action-not-visible")
+        }
         XCTAssertTrue(isVisible(), "panel action must be fully visible before opening its sheet")
     }
 
