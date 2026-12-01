@@ -335,6 +335,7 @@ final class InterfaceTests: XCTestCase {
         expandPanel()
         let path = app.segmentedControls.buttons["路径"]
         XCTAssertTrue(path.waitForExistence(timeout: 5))
+        revealPanelAction(path)
         path.tap()
         XCTAssertTrue(app.buttons["console.route"].waitForExistence(timeout: 5))
         capture("05-path-mode")
