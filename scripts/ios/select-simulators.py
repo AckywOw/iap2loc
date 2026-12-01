@@ -29,4 +29,10 @@ def select(modern):
 
 
 with open(sys.argv[1], "a") as output:
-    output.write(f"udid={select(True)}\ncompact={select(False)}\n")
+    device = sys.argv[2] if len(sys.argv) > 2 else "all"
+    if device not in ("all", "glass", "compact"):
+        raise SystemExit(f"unknown simulator group: {device}")
+    if device in ("all", "glass"):
+        output.write(f"udid={select(True)}\n")
+    if device in ("all", "compact"):
+        output.write(f"compact={select(False)}\n")

@@ -87,13 +87,17 @@ jobs:
   tests:
     name: Test ${{ matrix.device }}
     needs: vectors
-    # Run simulators natively on Apple Silicon; Intel remains suitable for compile-only jobs.
-    runs-on: macos-15
+    # Split native ARM queues; macOS 26 carries the glass runtime, macOS 15 the legacy SE.
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
-        device: [glass, compact]
+        include:
+          - device: glass
+            runner: macos-26
+          - device: compact
+            runner: macos-15
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.2.app/Contents/Developer
       HOMEBREW_NO_AUTO_UPDATE: '1'
@@ -109,7 +113,7 @@ jobs:
         working-directory: ios
       - name: Select simulator
         id: simulator
-        run: python3 scripts/ios/select-simulators.py "$GITHUB_OUTPUT"
+        run: python3 scripts/ios/select-simulators.py "$GITHUB_OUTPUT" "${{ matrix.device }}"
       - name: Start simulator while compiling
         env:
           SIMULATOR_ID: ${{ matrix.device == 'glass' && steps.simulator.outputs.udid || steps.simulator.outputs.compact }}
