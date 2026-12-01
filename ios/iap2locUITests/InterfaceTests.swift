@@ -206,6 +206,15 @@ final class InterfaceTests: XCTestCase {
         XCTAssertTrue(connection.waitForExistence(timeout: 5))
         XCTAssertEqual(connection.value as? String, "端点不可用")
         capture("08-connection-sheet")
+        let diagnostics = app.buttons["connection.coordinates"]
+        reveal(diagnostics)
+        diagnostics.tap()
+        XCTAssertTrue(app.navigationBars["定位坐标诊断"].waitForExistence(timeout: 5))
+        let copy = app.buttons["connection.copyCoordinates"]
+        reveal(copy)
+        capture("30-location-coordinate-diagnostics")
+        copy.tap()
+        XCTAssertTrue(app.staticTexts["已复制定位诊断"].waitForExistence(timeout: 5))
     }
 
     func testParameterValidationAndCancel() {

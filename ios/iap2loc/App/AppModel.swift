@@ -120,6 +120,8 @@ final class AppModel: ObservableObject {
     @Published var targetSelected = false
     /// Bumped when the camera should go back to the target (home fix, search, favorites, button).
     @Published var mapRecenterToken = 0
+    /// MapKit observations stay separate from CLLocationManager and all streaming state.
+    @Published private(set) var mapLocationObservation: MapLocationObservation?
 
     @Published var endpointAvailable = VirtualAccessory.isAvailable
     @Published var endpointDiagnostics = "正在读取端点诊断…"
@@ -162,6 +164,10 @@ final class AppModel: ObservableObject {
     var distanceToDevice: Double? {
         guard targetSelected, let fix = reportedLocation else { return nil }
         return Geo.distance(targetPoint, fix.point)
+    }
+
+    func recordMapLocation(_ observation: MapLocationObservation?) {
+        if mapLocationObservation != observation { mapLocationObservation = observation }
     }
 
     var identityWarning: String? { identity.warning }

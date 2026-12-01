@@ -93,4 +93,28 @@ final class MapOverlayTests: XCTestCase {
         XCTAssertNil(map.userLocation.location)
         XCTAssertEqual(map.userTrackingMode, .none, "showing a system dot must not force camera tracking")
     }
+    func testMapDiagnosticsKeepNativeFixSeparateFromItsRenderedPosition() throws {
+        let now = Date()
+        let coordinate = CLLocationCoordinate2D(latitude: 26.23862, longitude: 119.47109)
+        let location = CLLocation(coordinate: coordinate, altitude: 0, horizontalAccuracy: 5,
+                                  verticalAccuracy: 5, timestamp: now)
+        let marker = CLLocationCoordinate2D(latitude: 26.23562, longitude: 119.47509)
+        let sample = try XCTUnwrap(MapLocationObservation(location: location, markerCoordinate: marker, now: now))
+        XCTAssertEqual(sample.fix.latitude, coordinate.latitude)
+        XCTAssertEqual(sample.fix.longitude, coordinate.longitude)
+        XCTAssertEqual(sample.fix.timestamp, now)
+        XCTAssertEqual(sample.markerPoint, GeoPoint(marker.latitude, marker.longitude))
+        XCTAssertEqual(Geo.distance(GeoPoint(coordinate.latitude, coordinate.longitude), sample.fix.point), 0)
+        XCTAssertGreaterThan(Geo.distance(sample.fix.point, try XCTUnwrap(sample.markerPoint)), 400)
+    }
+
+    func testMapDiagnosticsNeverInventAnUnavailableLocation() throws {
+        XCTAssertNil(MapLocationObservation(location: nil, markerCoordinate: nil))
+        let location = CLLocation(latitude: 26.23862, longitude: 119.47109)
+        let sample = try XCTUnwrap(MapLocationObservation(location: location,
+            markerCoordinate: CLLocationCoordinate2D(latitude: 1000, longitude: 1000)))
+        XCTAssertNil(sample.markerPoint)
+        XCTAssertEqual(sample.fix.latitude, 26.23862)
+    }
+
 }

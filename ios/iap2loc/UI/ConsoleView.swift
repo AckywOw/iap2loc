@@ -108,6 +108,7 @@ struct ConsoleView: View {
             showsTarget: model.targetSelected,
             showsSystemLocation: model.reporter.isAuthorized && model.reportedLocation != nil,
             accuracyMeters: model.target.resolvedAccuracy,
+            onMapLocationChange: { model.recordMapLocation($0) },
             recenterToken: model.mapRecenterToken,
             allowsSelection: !(showSearch || showConnection || showConfig || showRoute || showFavoritePrompt),
             selectionBounds: mapViewport,

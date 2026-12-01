@@ -14,6 +14,7 @@ struct MapPicker: UIViewRepresentable {
     /// The accuracy the target is streamed with, in metres. Drawn as a geographic circle so its
     /// radius follows both the camera and the configured precision.
     var accuracyMeters: Double? = nil
+    var onMapLocationChange: ((MapLocationObservation?) -> Void)? = nil
     /// Increment to ask the map to centre on the target again.
     var recenterToken: Int
     /// SwiftUI glass surfaces render above the map. Never treat their touches as map selection.
@@ -80,6 +81,7 @@ struct MapPicker: UIViewRepresentable {
         private var drawnMode: TargetMode = .point
         private var drawnShowsTarget = true
         private var drawnAccuracy: Double?
+        private var observationPending = false
 
         init(_ parent: MapPicker) {
             self.parent = parent
@@ -173,9 +175,40 @@ struct MapPicker: UIViewRepresentable {
 
         func mapView(_ mapView: MKMapView, didUpdate userLocation: MKUserLocation) {
             updateUserLocationVisibility(on: mapView)
+            publishMapObservation(on: mapView)
         }
 
-        func mapView(_ mapView: MKMapView, regionDidChangeAnimated animated: Bool) { updateOverlap(on: mapView) }
+        func mapView(_ mapView: MKMapView, didAdd views: [MKAnnotationView]) {
+            if views.contains(where: { $0.annotation is MKUserLocation }) {
+                publishMapObservation(on: mapView)
+            }
+        }
+
+        func mapView(_ mapView: MKMapView, regionDidChangeAnimated animated: Bool) {
+            updateOverlap(on: mapView)
+            publishMapObservation(on: mapView)
+        }
+
+        private func publishMapObservation(on mapView: MKMapView) {
+            guard parent.onMapLocationChange != nil, !observationPending else { return }
+            observationPending = true
+            // Sample after MapKit has placed its native annotation view. Never move that view.
+            DispatchQueue.main.async { [weak self, weak mapView] in
+                guard let self else { return }
+                self.observationPending = false
+                guard let mapView else { return }
+                var markerCoordinate: CLLocationCoordinate2D?
+                if let view = mapView.view(for: mapView.userLocation),
+                   let container = view.superview, !view.isHidden, !view.bounds.isEmpty {
+                    let anchor = mapView.convert(view.center, from: container)
+                    if anchor.x.isFinite && anchor.y.isFinite {
+                        markerCoordinate = mapView.convert(anchor, toCoordinateFrom: mapView)
+                    }
+                }
+                self.parent.onMapLocationChange?(MapLocationObservation(
+                    location: mapView.userLocation.location, markerCoordinate: markerCoordinate))
+            }
+        }
 
         private func updateOverlap(on mapView: MKMapView) {
             for target in mapView.annotations.compactMap({ $0 as? TargetAnnotation }) {

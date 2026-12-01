@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// Where the two states become visible side by side: the location the user asked for, and the
 /// accessory link that makes it possible. Also the only place to retry or read endpoint diagnostics.
@@ -96,6 +97,13 @@ struct ConnectionSheet: View {
                     }
 
                     NavigationLink {
+                        CoordinateDiagnostics(model: model)
+                    } label: {
+                        Label("定位坐标诊断", systemImage: "scope")
+                    }
+                    .accessibilityIdentifier("connection.coordinates")
+
+                    NavigationLink {
                         endpointDiagnostics
                     } label: {
                         Label("端点诊断", systemImage: "stethoscope")
@@ -157,5 +165,85 @@ struct ConnectionSheet: View {
         if session.authenticated { return "已认证" }
         if session.authenticationFailed { return "被拒绝" }
         return session.hasIdentity ? "待认证" : "未配置 MFi 身份"
+    }
+}
+
+private struct CoordinateDiagnostics: View {
+    @ObservedObject var model: AppModel
+
+    private func coordinate(_ point: GeoPoint) -> String {
+        String(format: "%.8f, %.8f", point.latitude, point.longitude)
+    }
+
+    private func observation(_ fix: ReportedLocation?) -> String {
+        guard let fix else { return "暂无数据" }
+        let source = fix.producedByAccessory.map { $0 ? "配件" : "非配件" } ?? "未知"
+        return coordinate(fix.point) + "\n精度 ±\(fix.accuracy) m · 来源：\(source)"
+            + "\n时间：" + ISO8601DateFormatter().string(from: fix.timestamp)
+    }
+
+    private var report: String {
+        var lines = ["iap2loc \(AppModel.version) 定位坐标诊断",
+                     "模式：\(model.target.mode.rawValue)",
+                     "选点：" + coordinate(GeoPoint(model.target.latitude, model.target.longitude)),
+                     "解析目标：" + coordinate(model.targetPoint),
+                     "随机偏移半径：\(model.target.jitterMeters) m",
+                     "随机精度：\(model.target.jitterAccuracy)",
+                     "Core Location：\n" + observation(model.reporter.fix),
+                     "MapKit 蓝点：\n" + observation(model.mapLocationObservation?.fix)]
+        if let point = model.mapLocationObservation?.markerPoint {
+            lines.append("蓝点屏幕位置反算：" + coordinate(point))
+        }
+        if let fix = model.mapLocationObservation?.fix {
+            lines.append("地图蓝点原始坐标距解析目标：\(Geo.distance(model.targetPoint, fix.point)) m")
+        }
+        return lines.joined(separator: "\n\n")
+    }
+
+    var body: some View {
+        List {
+            Section("目标") {
+                coordinateRow("选点坐标", value: coordinate(GeoPoint(model.target.latitude, model.target.longitude)))
+                coordinateRow("解析目标", value: coordinate(model.targetPoint))
+                LabeledContent("随机偏移半径", value: "\(model.target.jitterMeters) m")
+                LabeledContent("随机精度", value: model.target.jitterAccuracy ? "开启" : "关闭")
+                if model.target.mode == .path {
+                    Text("路径模式下，解析目标为起点；逐帧发送位置请核对协议日志。")
+                        .font(.footnote).foregroundStyle(AppTheme.secondary)
+                }
+            }
+            Section("系统回报 · Core Location") {
+                Text(observation(model.reporter.fix))
+                    .font(.system(.footnote, design: .monospaced)).textSelection(.enabled)
+            }
+            Section("地图蓝点 · MapKit") {
+                Text(observation(model.mapLocationObservation?.fix))
+                    .font(.system(.footnote, design: .monospaced)).textSelection(.enabled)
+                if let fix = model.mapLocationObservation?.fix {
+                    LabeledContent("蓝点原始坐标距目标", value: Geo.distance(model.targetPoint, fix.point).distanceText)
+                }
+                if let point = model.mapLocationObservation?.markerPoint {
+                    coordinateRow("屏幕位置反算", value: coordinate(point))
+                }
+            }
+            Section {
+                Button {
+                    UIPasteboard.general.string = report
+                    model.showToast("已复制定位诊断")
+                } label: { Label("复制定位诊断", systemImage: "doc.on.doc") }
+                .accessibilityIdentifier("connection.copyCoordinates")
+            } footer: {
+                Text("屏幕反算坐标仅用于核对蓝点的显示投影，不会用于定位下发或「已生效」判定。")
+            }
+        }
+        .settingsCanvas()
+        .navigationTitle("定位坐标诊断")
+    }
+
+    private func coordinateRow(_ title: String, value: String) -> some View {
+        LabeledContent(title) {
+            Text(value).font(.system(.footnote, design: .monospaced))
+                .multilineTextAlignment(.trailing).textSelection(.enabled)
+        }
     }
 }
