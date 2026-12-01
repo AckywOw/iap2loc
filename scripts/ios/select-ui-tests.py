@@ -16,7 +16,7 @@ QUICK = {"testQuickParametersStayInSyncWithFullForm", "testQuickRandomRangesStay
          "testQuickRadiusSliderStaysInSync"}
 CONSOLE = {"testConsoleSelectionPathAndSearch", "testContinuousPanelDrag",
            "testAccessibilityTextAndLandscape"}
-MAP = {"testAccuracyCircleAtDifferentZoomLevels", "testConsoleSelectionPathAndSearch",
+MAP = {"testOffsetRangeAtDifferentZoomLevels", "testConsoleSelectionPathAndSearch",
        "testSingleLocationTapKeepsTheSelectedCoordinate", "testUnavailableEndpointFeedback",
        "testAccessibilityTextAndLandscape"}
 GUIDE = {"testOnboardingLight", "testOnboardingDark"}
@@ -24,8 +24,9 @@ DEPENDENCIES = {
     "UI/ControlPanel.swift": QUICK | CONSOLE,
     "UI/LocationQuickControls.swift": QUICK | CONSOLE,
     "UI/ConsoleView.swift": MAP | CONSOLE | QUICK,
+    "UI/ConnectionSheet.swift": {"testUnavailableEndpointFeedback"},
     "UI/MapPicker.swift": MAP,
-    "UI/TargetConfigSheet.swift": QUICK | {"testParameterValidationAndCancel", "testAccuracyCircleAtDifferentZoomLevels"},
+    "UI/TargetConfigSheet.swift": QUICK | {"testParameterValidationAndCancel", "testOffsetRangeAtDifferentZoomLevels"},
     "UI/OnboardingView.swift": GUIDE,
     "UI/SettingsView.swift": GUIDE | {"testLogsAndSettings", "testAppearancePersistence", "testAccessibilityTextAndLandscape"},
     "UI/LogView.swift": {"testLogsAndSettings", "testAppearancePersistence"},

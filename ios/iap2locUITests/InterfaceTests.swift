@@ -135,28 +135,21 @@ final class InterfaceTests: XCTestCase {
             .firstMatch.waitForExistence(timeout: 5))
     }
 
-    func testAccuracyCircleAtDifferentZoomLevels() {
+    func testOffsetRangeAtDifferentZoomLevels() {
         launch()
         selectCoordinate()
-        let config = app.buttons["console.config"]
-        revealPanelAction(config)
-        openSheet(config, expecting: app.textFields["config.field.精度 m"])
-        let accuracy = app.textFields["config.field.精度 m"]
-        accuracy.tap()
-        let previous = accuracy.value as? String ?? ""
-        accuracy.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: previous.count) + "500")
-        app.buttons["config.apply"].tap()
+        let selected = app.staticTexts["console.target.coordinates"].label
+        setQuickSwitch("console.quick.randomOffset", enabled: true)
         let handle = app.buttons["console.panel.toggle"]
         if handle.label == "收起控制面板" { handle.tap() }
         let marker = app.descendants(matching: .any).matching(identifier: "console.target.marker").firstMatch
-        capture("27-accuracy-500m-default-zoom")
-        mapElement().pinch(withScale: 2, velocity: 1)
-        capture("28-accuracy-500m-zoomed-in")
-        mapElement().pinch(withScale: 0.25, velocity: -1)
-        capture("29-accuracy-500m-zoomed-out")
-        XCTAssertTrue(marker.exists)
-        XCTAssertEqual(marker.frame.width, 22, accuracy: 1)
-        XCTAssertEqual(marker.frame.height, 22, accuracy: 1)
+        capture("27-offset-50m-default-zoom")
+        mapElement().pinch(withScale: 8, velocity: 2)
+        capture("28-offset-50m-zoomed-in")
+        mapElement().pinch(withScale: 0.125, velocity: -2)
+        capture("29-offset-50m-zoomed-out")
+        XCTAssertFalse(marker.exists)
+        XCTAssertEqual(app.staticTexts["console.target.coordinates"].label, selected)
     }
 
     private func waitForOnboardingPage(_ title: String) {
@@ -329,6 +322,7 @@ final class InterfaceTests: XCTestCase {
         app.buttons["appearance.dark"].tap()
         app.tabBars.buttons["控制台"].tap()
         selectCoordinate()
+        let selected = app.staticTexts["console.target.coordinates"].label
         let slider = app.sliders["console.quick.jitter"]
         XCTAssertFalse(slider.exists)
         setQuickSwitch("console.quick.randomOffset", enabled: true)
@@ -337,20 +331,36 @@ final class InterfaceTests: XCTestCase {
         let radiusLabel = app.staticTexts["console.quick.jitter.value"].label
         let radius = Double(radiusLabel.replacingOccurrences(of: " m", with: "")) ?? 0
         XCTAssertGreaterThan(radius, 0)
-        capture("37-quick-radius-slider-dark")
+        XCTAssertLessThanOrEqual(radius, 50)
+        setQuickSwitch("console.quick.randomAltitude", enabled: true)
+        XCTAssertEqual(app.staticTexts["console.target.coordinates"].label, selected)
+        revealPanelAction(slider)
+        slider.adjust(toNormalizedSliderPosition: 0)
+        XCTAssertTrue(slider.exists, "zero radius must not close the front-end switch")
+        XCTAssertEqual(app.staticTexts["console.quick.jitter.value"].label, "0.0 m")
+        let offset = app.switches["console.quick.randomOffset"]
+        let native = offset.switches.firstMatch
+        XCTAssertEqual((native.exists ? native.value : offset.value) as? String, "1")
+        capture("37-offset-zero-enabled")
+        slider.adjust(toNormalizedSliderPosition: 1)
+        revealPanelAction(app.buttons["console.quick.jitter.increase"])
+        app.buttons["console.quick.jitter.increase"].tap()
+        XCTAssertEqual(app.staticTexts["console.quick.jitter.value"].label, "50.0 m")
+        XCTAssertEqual(app.staticTexts["console.target.coordinates"].label, selected)
+        capture("38-offset-50m")
         let config = app.buttons["console.config"]
         revealPanelAction(config)
         openSheet(config, expecting: app.textFields["config.field.纬度"])
         let radiusField = app.textFields["config.field.半径 m"]
         reveal(radiusField)
-        XCTAssertEqual(Double(radiusField.value as? String ?? "") ?? -1, radius, accuracy: 0.1)
+        XCTAssertEqual(Double(radiusField.value as? String ?? "") ?? -1, 50, accuracy: 0.1)
         app.navigationBars.buttons["取消"].tap()
         setQuickSwitch("console.quick.randomOffset", enabled: false)
         XCTAssertFalse(slider.exists)
         XCTAssertFalse(app.staticTexts["console.quick.jitter.value"].exists)
         app.buttons["console.panel.toggle"].tap()
         setQuickSwitch("console.quick.randomOffset", enabled: true)
-        XCTAssertEqual(app.staticTexts["console.quick.jitter.value"].label, radiusLabel)
+        XCTAssertEqual(app.staticTexts["console.quick.jitter.value"].label, "50.0 m")
     }
 
     func testConsoleSelectionPathAndSearch() {

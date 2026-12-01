@@ -3,6 +3,29 @@ import XCTest
 @testable import iap2loc
 
 final class LocationTargetTests: XCTestCase {
+    func testRandomParametersNeverRewriteTheSelectedCoordinates() {
+        var roll = 0
+        let target = LocationTarget(latitude: 31.2304, longitude: 121.4737, clock: { 0 }, random: {
+            roll += 1
+            return Double(roll % 8 + 1) / 10
+        })
+        let selected = GeoPoint(31.2304, 121.4737)
+        for update in [TargetUpdate(jitterMeters: 50),
+                       TargetUpdate(jitterAltitude: true, altitudeMin: 5, altitudeMax: 20),
+                       TargetUpdate(jitterAccuracy: true, accuracyMin: 3, accuracyMax: 12)] {
+            target.apply(update)
+            let state = target.snapshot()
+            XCTAssertEqual(state.latitude, selected.latitude)
+            XCTAssertEqual(state.longitude, selected.longitude)
+            let sent = target.next()
+            XCTAssertEqual(sent.latitude, state.resolvedLatitude)
+            XCTAssertEqual(sent.longitude, state.resolvedLongitude)
+            let distance = Geo.distance(selected, GeoPoint(sent.latitude, sent.longitude))
+            XCTAssertGreaterThan(distance, 0)
+            XCTAssertLessThanOrEqual(distance, 50.1)
+        }
+    }
+
     func testJitterIsRolledOncePerChange() {
         let target = LocationTarget(latitude: 10, longitude: 20, clock: { 0 }, random: { 0.5 })
         target.apply(TargetUpdate(

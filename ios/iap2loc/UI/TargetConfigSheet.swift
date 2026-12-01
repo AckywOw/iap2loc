@@ -60,7 +60,7 @@ struct TargetConfigSheet: View {
                 } header: {
                     Text("随机偏移")
                 } footer: {
-                    Text("每次应用时在半径内掷一次偏移，之后保持不变。填 0 关闭。")
+                    Text("随机偏移只影响发送位置，地图选点保持不变。半径为 0 时不产生偏移。")
                 }
 
                 Section {

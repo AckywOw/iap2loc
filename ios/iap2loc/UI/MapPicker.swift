@@ -11,9 +11,8 @@ struct MapPicker: UIViewRepresentable {
     /// False after the user clears the target: keep the camera, hide the pin.
     var showsTarget = true
     var showsSystemLocation = false
-    /// The accuracy the target is streamed with, in metres. Drawn as a geographic circle so its
-    /// radius follows both the camera and the configured precision.
-    var accuracyMeters: Double? = nil
+    /// nil 表示关闭偏移；0 表示开关开启但半径为零。范围圈与上报精度无关。
+    var offsetRadiusMeters: Double? = nil
     var onMapLocationChange: ((MapLocationObservation?) -> Void)? = nil
     /// Increment to ask the map to centre on the target again.
     var cameraCenter: CLLocationCoordinate2D? = nil
@@ -69,7 +68,7 @@ struct MapPicker: UIViewRepresentable {
         }
 
         context.coordinator.rebuild(on: mapView, target: target, route: route, mode: mode,
-                                    showsTarget: showsTarget, accuracyMeters: accuracyMeters)
+                                    showsTarget: showsTarget, offsetRadiusMeters: offsetRadiusMeters)
         context.coordinator.updateUserLocationVisibility(on: mapView)
     }
 
@@ -81,7 +80,7 @@ struct MapPicker: UIViewRepresentable {
         private var drawnTarget: CLLocationCoordinate2D?
         private var drawnMode: TargetMode = .point
         private var drawnShowsTarget = true
-        private var drawnAccuracy: Double?
+        private var drawnOffsetRadius: Double?
         private var observationPending = false
 
         init(_ parent: MapPicker) {
@@ -134,22 +133,22 @@ struct MapPicker: UIViewRepresentable {
 
         func rebuild(on mapView: MKMapView, target: CLLocationCoordinate2D,
                      route: [CLLocationCoordinate2D], mode: TargetMode, showsTarget: Bool,
-                     accuracyMeters: Double? = nil) {
+                     offsetRadiusMeters: Double? = nil) {
             let targetMoved = drawnTarget == nil ||
                 abs((drawnTarget?.latitude ?? 0) - target.latitude) > 1e-9 ||
                 abs((drawnTarget?.longitude ?? 0) - target.longitude) > 1e-9
             let routeChanged = route.count != drawnRoute.count || mode != drawnMode ||
                 zip(route, drawnRoute).contains { abs($0.latitude - $1.latitude) > 1e-9 || abs($0.longitude - $1.longitude) > 1e-9 }
             let visibilityChanged = showsTarget != drawnShowsTarget
-            let accuracyChanged = accuracyMeters != drawnAccuracy
+            let offsetChanged = offsetRadiusMeters != drawnOffsetRadius
 
-            guard targetMoved || routeChanged || visibilityChanged || accuracyChanged else { return }
+            guard targetMoved || routeChanged || visibilityChanged || offsetChanged else { return }
 
             let annotations = mapView.annotations.filter { $0 is TargetAnnotation }
             mapView.removeAnnotations(annotations)
             mapView.removeOverlays(mapView.overlays.filter { $0 is MKPolyline })
 
-            if showsTarget {
+            if showsTarget && !(mode == .point && offsetRadiusMeters != nil) {
                 let pin = TargetAnnotation()
                 pin.coordinate = target
                 pin.title = mode == .path ? "路径起点" : "目标"
@@ -161,26 +160,23 @@ struct MapPicker: UIViewRepresentable {
                 mapView.addOverlay(polyline)
             }
 
-            // Only the single-point target is the streamed position, so a path never shows a
-            // precision ring pinned to its first vertex.
-            drawAccuracyCircle(on: mapView, center: target,
-                               radius: showsTarget && mode == .point ? accuracyMeters : nil)
+            // 范围圈固定在原始选点，不跟随随机发送坐标，也不绑定定位精度。
+            drawOffsetCircle(on: mapView, center: target,
+                               radius: showsTarget && mode == .point ? offsetRadiusMeters : nil)
 
             drawnTarget = target
             drawnRoute = route
             drawnMode = mode
             drawnShowsTarget = showsTarget
-            drawnAccuracy = accuracyMeters
+            drawnOffsetRadius = offsetRadiusMeters
             updateOverlap(on: mapView)
         }
 
-        /// A real geographic circle, not a fixed-size halo: MapKit projects it in metres, so it
-        /// shrinks when the camera pulls back and grows when the user zooms in, and it is redrawn
-        /// whenever the configured accuracy changes.
-        private func drawAccuracyCircle(on mapView: MKMapView, center: CLLocationCoordinate2D, radius: Double?) {
-            mapView.removeOverlays(mapView.overlays.filter { $0 is AccuracyCircle })
+        /// 以米为单位的真实地理范围，随地图缩放；半径为零时不绘制虚假的最小圈。
+        private func drawOffsetCircle(on mapView: MKMapView, center: CLLocationCoordinate2D, radius: Double?) {
+            mapView.removeOverlays(mapView.overlays.filter { $0 is OffsetCircle })
             guard let radius, radius.isFinite, radius > 0, CLLocationCoordinate2DIsValid(center) else { return }
-            mapView.addOverlay(AccuracyCircle(center: center, radius: radius), level: .aboveRoads)
+            mapView.addOverlay(OffsetCircle(center: center, radius: radius), level: .aboveRoads)
         }
 
         func updateUserLocationVisibility(on mapView: MKMapView) {
@@ -247,7 +243,7 @@ struct MapPicker: UIViewRepresentable {
 
 
         func mapView(_ mapView: MKMapView, rendererFor overlay: MKOverlay) -> MKOverlayRenderer {
-            if let circle = overlay as? AccuracyCircle {
+            if let circle = overlay as? OffsetCircle {
                 let renderer = MKCircleRenderer(circle: circle)
                 renderer.fillColor = UIColor(AppTheme.cyan).withAlphaComponent(0.12)
                 renderer.strokeColor = UIColor(AppTheme.cyan).withAlphaComponent(0.45)
@@ -299,11 +295,10 @@ struct MapPicker: UIViewRepresentable {
 /// The centre of the reticle is the exact map coordinate; no continuous animation.
 final class TargetAnnotation: MKPointAnnotation {}
 
-/// Distinguishes the precision ring from route polylines when overlays are replaced.
-final class AccuracyCircle: MKCircle {}
+/// 与路径折线区分的随机偏移范围。
+final class OffsetCircle: MKCircle {}
 
-/// A reticle the size of the native blue dot. The precision ring around it is a separate geographic
-/// overlay, so the marker itself must not carry a fixed-size halo any more.
+/// 与系统蓝点接近的目标标记；开启随机偏移时由独立范围圈代替。
 private final class TargetAnnotationView: MKAnnotationView {
     private static let diameter: CGFloat = 22
     private let core = UIView()

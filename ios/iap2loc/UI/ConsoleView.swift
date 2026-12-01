@@ -14,6 +14,8 @@ struct ConsoleView: View {
     @State private var showFavoritePrompt = false
     @State private var favoriteName = ""
     @State private var panelExpanded = false
+    // 前端开关独立于后端半径，允许开启状态下将半径调为 0。
+    @State private var randomOffsetChoice: Bool?
     @State private var mapViewport: CGRect?
     @State private var mapChromeRegions: [CGRect] = []
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -56,6 +58,9 @@ struct ConsoleView: View {
         }
         .background(AppTheme.background)
         .onPreferenceChange(MapChromePreference.self) { mapChromeRegions = $0 }
+        .onChange(of: model.target.jitterMeters) { radius in
+            if radius > 0 { randomOffsetChoice = true }
+        }
         .sheet(isPresented: $showSearch) {
             PlaceSearchSheet(model: model)
         }
@@ -76,7 +81,7 @@ struct ConsoleView: View {
                 favoriteName = ""
             }
         } message: {
-            Text(model.targetPoint.coordinateText)
+            Text(displayedTarget.coordinateText)
         }
         .onChange(of: model.target.mode) { mode in
             guard mode == .path, !panelExpanded else { return }
@@ -86,6 +91,7 @@ struct ConsoleView: View {
 
     private func panel(maxHeight: CGFloat) -> some View {
         ControlPanel(model: model, expanded: $panelExpanded, maxHeight: maxHeight,
+                     offsetEnabled: offsetEnabled,
                      onConfig: { showConfig = true }, onRoute: { showRoute = true },
                      onFavorite: { favoriteName = ""; showFavoritePrompt = true },
                      onClear: { model.clearTarget() })
@@ -94,10 +100,15 @@ struct ConsoleView: View {
 
     // MARK: - Map
 
-    /// In path mode the marker is the first vertex, which is what the accessory actually streams.
+    private var offsetEnabled: Binding<Bool> {
+        Binding(get: { randomOffsetChoice ?? (model.target.jitterMeters > 0) },
+                set: { randomOffsetChoice = $0 })
+    }
+
+    /// 地图保持原始选点；随机后的 resolved 坐标仅用于发送和生效诊断。
     private var displayedTarget: GeoPoint {
         if model.draft.mode == .path, let first = model.route.first { return first.point }
-        return model.targetPoint
+        return GeoPoint(model.target.latitude, model.target.longitude)
     }
 
     private var map: some View {
@@ -107,7 +118,7 @@ struct ConsoleView: View {
             mode: model.draft.mode,
             showsTarget: model.targetSelected,
             showsSystemLocation: model.reporter.isAuthorized && model.reportedLocation != nil,
-            accuracyMeters: model.target.resolvedAccuracy,
+            offsetRadiusMeters: model.draft.mode == .point && offsetEnabled.wrappedValue ? model.target.jitterMeters : nil,
             onMapLocationChange: { model.recordMapLocation($0) },
             cameraCenter: model.mapCameraCenter,
             recenterToken: model.mapRecenterToken,
@@ -254,7 +265,9 @@ struct ConsoleView: View {
 
     private var mapLegend: some View {
         HStack(spacing: 12) {
-            Label("目标", systemImage: "scope").foregroundStyle(AppTheme.accent)
+            Label(offsetEnabled.wrappedValue && model.draft.mode == .point ? "偏移范围" : "目标",
+                  systemImage: offsetEnabled.wrappedValue && model.draft.mode == .point ? "circle.dashed" : "scope")
+                .foregroundStyle(AppTheme.accent)
             Label("系统定位", systemImage: "circle.inset.filled").foregroundStyle(Color.blue)
         }
         .font(.caption2.weight(.medium))

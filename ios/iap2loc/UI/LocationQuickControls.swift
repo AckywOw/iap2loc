@@ -4,7 +4,7 @@ import SwiftUI
 struct LocationQuickControls: View {
     @ObservedObject var model: AppModel
     @Binding var previousRadius: Double
-    @State private var sliderLimit = 500.0
+    @Binding var offsetEnabled: Bool
 
     private var radius: Double { max(0, Double(model.draft.jitter) ?? 0) }
 
@@ -54,8 +54,6 @@ struct LocationQuickControls: View {
                 .font(.subheadline).foregroundStyle(AppTheme.secondary)
                 .toggleStyle(.switch).tint(AppTheme.accent)
                 .accessibilityIdentifier("console.quick.random\(id == "altitude" ? "Altitude" : "Accuracy")")
-                // 与 44 pt 点击区域内的 28 pt 加减圆形右缘对齐。
-                .padding(.trailing, 8)
             if random {
                 rangeRow("最小", title: title, key: minimumKey, fallback: defaultMinimum,
                          floor: floor, ceilingKey: maximumKey, ceilingFallback: defaultMaximum, id: "\(id)Min")
@@ -108,6 +106,7 @@ struct LocationQuickControls: View {
                 .font(.system(.subheadline, design: .monospaced).weight(.semibold))
                 .foregroundStyle(AppTheme.text).lineLimit(1).minimumScaleFactor(0.65)
                 .frame(minWidth: 72)
+                .offset(x: 8)
                 .accessibilityIdentifier("console.quick.\(id).value")
             adjustmentButton("增加\(title)", symbol: "plus", id: "\(id).increase", enabled: !random) { adjust(1) }
         }
@@ -117,13 +116,13 @@ struct LocationQuickControls: View {
 
     private var offset: some View {
         VStack(spacing: 8) {
-            Toggle("随机偏移", isOn: Binding(get: { radius > 0 }, set: {
+            Toggle("随机偏移", isOn: Binding(get: { offsetEnabled }, set: {
+                offsetEnabled = $0
                 model.setQuickParameter(\.jitter, value: $0 ? previousRadius : 0)
             }))
             .font(.subheadline.weight(.semibold)).toggleStyle(.switch).tint(AppTheme.accent)
             .accessibilityIdentifier("console.quick.randomOffset")
-            .padding(.trailing, 8)
-            if radius > 0 {
+            if offsetEnabled {
                 HStack {
                     Text("偏移半径").font(.subheadline).foregroundStyle(AppTheme.secondary)
                     Spacer(minLength: 4)
@@ -132,16 +131,17 @@ struct LocationQuickControls: View {
                         .accessibilityIdentifier("console.quick.jitter.value")
                 }
                 HStack(spacing: 4) {
-                    adjustmentButton("减小偏移半径", symbol: "minus", id: "jitter.decrease") {
-                        model.setQuickParameter(\.jitter, value: max(0, radius - 5))
+                    adjustmentButton("减小偏移半径", symbol: "minus", id: "jitter.decrease", alignment: .leading) {
+                        setRadius(radius - 5)
                     }
-                    Slider(value: Binding(get: { radius }, set: { model.setQuickParameter(\.jitter, value: $0) }),
-                           in: 0...max(sliderLimit, radius), step: 1)
+                    Slider(value: Binding(get: { min(50, radius) }, set: { setRadius($0) }),
+                           in: 0...50, step: 1)
                         .tint(AppTheme.accent).accessibilityLabel("偏移半径")
                         .accessibilityValue(String(format: "%.1f m", radius))
+                        .accessibilityHint("快捷调整范围为 0 到 50 米")
                         .accessibilityIdentifier("console.quick.jitter")
                     adjustmentButton("增大偏移半径", symbol: "plus", id: "jitter.increase") {
-                        model.setQuickParameter(\.jitter, value: radius + 5)
+                        setRadius(radius + 5)
                     }
                 }
             }
@@ -149,19 +149,25 @@ struct LocationQuickControls: View {
     }
 
     private func rememberRadius(_ value: Double) {
-        guard value > 0 else { return }
-        previousRadius = value
-        sliderLimit = max(sliderLimit, ceil(value / 100) * 100)
+        guard offsetEnabled else { return }
+        previousRadius = min(50, max(0, value))
+    }
+
+    private func setRadius(_ value: Double) {
+        offsetEnabled = true
+        previousRadius = min(50, max(0, value))
+        model.setQuickParameter(\.jitter, value: previousRadius)
     }
 
     private func adjustmentButton(_ label: String, symbol: String, id: String, enabled: Bool = true,
+                                  alignment: Alignment = .trailing,
                                   action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: symbol).font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(AppTheme.text)
                 .frame(width: 28, height: 28)
                 .background(AppTheme.secondary.opacity(0.10), in: Circle())
-                .frame(width: 44, height: 44).contentShape(Rectangle())
+                .frame(width: 44, height: 44, alignment: alignment).contentShape(Rectangle())
         }
         .buttonStyle(.plain).accessibilityLabel(label)
         .accessibilityIdentifier("console.quick.\(id)")

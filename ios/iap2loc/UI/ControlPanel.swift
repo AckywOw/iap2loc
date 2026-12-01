@@ -6,6 +6,7 @@ struct ControlPanel: View {
     @ObservedObject var model: AppModel
     @Binding var expanded: Bool
     var maxHeight: CGFloat
+    @Binding var offsetEnabled: Bool
     var onConfig: () -> Void
     var onRoute: () -> Void
     var onFavorite: () -> Void
@@ -39,7 +40,7 @@ struct ControlPanel: View {
 
     @ViewBuilder private var panelContent: some View {
         if (typeSize.isAccessibilitySize && expanded) || verticalSizeClass == .compact {
-            ScrollView {
+            ScrollView(showsIndicators: false) {
                 VStack(spacing: 12) {
                     summary
                     if showsDetails { details }
@@ -57,7 +58,7 @@ struct ControlPanel: View {
                         Color.clear.preference(key: CollapsedPanelHeight.self, value: geometry.size.height + 40)
                     })
                 if showsDetails {
-                    ScrollView {
+                    ScrollView(showsIndicators: false) {
                         details.padding(.bottom, 4)
                     }
                     .accessibilityIdentifier("console.panel.details")
@@ -194,8 +195,8 @@ struct ControlPanel: View {
     private var targetDetail: String {
         guard model.targetSelected else { return "轻点地图或搜索地点" }
         let point = model.draft.mode == .path
-            ? (model.route.first?.point ?? model.targetPoint)
-            : model.targetPoint
+            ? (model.route.first?.point ?? GeoPoint(model.target.latitude, model.target.longitude))
+            : GeoPoint(model.target.latitude, model.target.longitude)
         return String(format: "%.5f, %.5f", point.latitude, point.longitude)
     }
 
@@ -304,7 +305,7 @@ struct ControlPanel: View {
     }
 
     private var pointDetails: some View {
-        LocationQuickControls(model: model, previousRadius: $previousRadius)
+        LocationQuickControls(model: model, previousRadius: $previousRadius, offsetEnabled: $offsetEnabled)
     }
 
     private var pathDetails: some View {

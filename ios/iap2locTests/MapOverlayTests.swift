@@ -8,8 +8,8 @@ final class MapOverlayTests: XCTestCase {
         map.overlays.compactMap { $0 as? MKPolyline }
     }
 
-    private func accuracyCircles(_ map: MKMapView) -> [AccuracyCircle] {
-        map.overlays.compactMap { $0 as? AccuracyCircle }
+    private func offsetCircles(_ map: MKMapView) -> [OffsetCircle] {
+        map.overlays.compactMap { $0 as? OffsetCircle }
     }
 
     func testRouteDisappearsInPointModeAndReappearsFromRetainedData() {
@@ -29,26 +29,26 @@ final class MapOverlayTests: XCTestCase {
         XCTAssertTrue(polylines(map).isEmpty)
     }
 
-    /// The precision ring is geographic, so its radius is the configured accuracy in metres rather
-    /// than a fixed number of points. That is what makes it follow the camera and the config.
-    func testAccuracyCircleUsesTheConfiguredRadiusAndIsReplaced() {
+    /// 偏移范围以米为单位，随相机缩放，而不是定位精度或固定屏幕大小。
+    func testOffsetCircleUsesTheConfiguredRadiusAndIsReplaced() {
         let point = CLLocationCoordinate2D(latitude: 31.2304, longitude: 121.4737)
         let picker = MapPicker(target: point, route: [], mode: .point, recenterToken: 0, onTap: { _ in }, onLongPress: { _ in })
         let coordinator = picker.makeCoordinator()
         let map = MKMapView()
 
-        coordinator.rebuild(on: map, target: point, route: [], mode: .point, showsTarget: true, accuracyMeters: 12)
-        let first = accuracyCircles(map)
+        coordinator.rebuild(on: map, target: point, route: [], mode: .point, showsTarget: true, offsetRadiusMeters: 12)
+        let first = offsetCircles(map)
         XCTAssertEqual(first.count, 1)
         XCTAssertEqual(first.first?.radius ?? 0, 12, accuracy: 0.001)
         XCTAssertEqual(first.first?.coordinate.latitude ?? 0, point.latitude, accuracy: 1e-9)
+        XCTAssertFalse(map.annotations.contains { $0 is TargetAnnotation })
 
-        // A new configured accuracy must resize the single ring, not stack a second one.
-        coordinator.rebuild(on: map, target: point, route: [], mode: .point, showsTarget: true, accuracyMeters: 40)
-        XCTAssertEqual(accuracyCircles(map).map(\.radius), [40])
+        // A new configured offset radius must resize the single ring, not stack a second one.
+        coordinator.rebuild(on: map, target: point, route: [], mode: .point, showsTarget: true, offsetRadiusMeters: 40)
+        XCTAssertEqual(offsetCircles(map).map(\.radius), [40])
 
         // Geographic bounds stay the same across camera zooms; their screen projection changes.
-        let ring = accuracyCircles(map)[0]
+        let ring = offsetCircles(map)[0]
         map.frame = CGRect(x: 0, y: 0, width: 390, height: 600)
         map.setRegion(MKCoordinateRegion(center: point, latitudinalMeters: 1000, longitudinalMeters: 1000), animated: false)
         let near = map.convert(MKCoordinateRegion(ring.boundingMapRect), toRectTo: map).width
@@ -57,15 +57,21 @@ final class MapOverlayTests: XCTestCase {
         XCTAssertGreaterThan(near, far * 3)
         XCTAssertEqual(ring.radius, 40, accuracy: 0.001)
 
-        // An unset accuracy removes the ring instead of leaving the previous radius behind.
-        coordinator.rebuild(on: map, target: point, route: [], mode: .point, showsTarget: true, accuracyMeters: nil)
-        XCTAssertTrue(accuracyCircles(map).isEmpty)
+        // A disabled offset removes the ring instead of leaving the previous radius behind.
+        coordinator.rebuild(on: map, target: point, route: [], mode: .point, showsTarget: true, offsetRadiusMeters: nil)
+        XCTAssertTrue(offsetCircles(map).isEmpty)
+        XCTAssertEqual(map.annotations.filter { $0 is TargetAnnotation }.count, 1)
+
+        // 开关开启且半径为零：没有虚假的最小圈，中心点仍然隐藏。
+        coordinator.rebuild(on: map, target: point, route: [], mode: .point, showsTarget: true, offsetRadiusMeters: 0)
+        XCTAssertTrue(offsetCircles(map).isEmpty)
+        XCTAssertFalse(map.annotations.contains { $0 is TargetAnnotation })
 
         // A cleared target must not keep a ring around a position that is no longer streamed.
-        coordinator.rebuild(on: map, target: point, route: [], mode: .point, showsTarget: true, accuracyMeters: 8)
-        XCTAssertEqual(accuracyCircles(map).count, 1)
-        coordinator.rebuild(on: map, target: point, route: [], mode: .point, showsTarget: false, accuracyMeters: 8)
-        XCTAssertTrue(accuracyCircles(map).isEmpty)
+        coordinator.rebuild(on: map, target: point, route: [], mode: .point, showsTarget: true, offsetRadiusMeters: 8)
+        XCTAssertEqual(offsetCircles(map).count, 1)
+        coordinator.rebuild(on: map, target: point, route: [], mode: .point, showsTarget: false, offsetRadiusMeters: 8)
+        XCTAssertTrue(offsetCircles(map).isEmpty)
     }
 
     func testTargetMarkerUsesANativeDotSizedFootprint() throws {

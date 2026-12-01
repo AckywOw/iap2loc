@@ -187,9 +187,9 @@ private struct CoordinateDiagnostics: View {
         var lines = ["iap2loc \(AppModel.version) 定位坐标诊断",
                      "模式：\(model.target.mode.rawValue)",
                      "地图坐标：" + model.mapDatum.policyDescription,
-                     "目标在地图中：" + coordinate(GeoPoint(model.targetOnMap.latitude, model.targetOnMap.longitude)),
+                     "发送位置地图坐标：" + coordinate(GeoPoint(model.targetOnMap.latitude, model.targetOnMap.longitude)),
                      "选点：" + coordinate(GeoPoint(model.target.latitude, model.target.longitude)),
-                     "解析目标：" + coordinate(model.targetPoint),
+                     "实际发送坐标：" + coordinate(model.targetPoint),
                      "随机偏移半径：\(model.target.jitterMeters) m",
                      "随机精度：\(model.target.jitterAccuracy)",
                      "Core Location：\n" + observation(model.reporter.fix),
@@ -198,8 +198,8 @@ private struct CoordinateDiagnostics: View {
             lines.append("蓝点屏幕位置反算：" + coordinate(point))
         }
         if let fix = model.mapLocationObservation?.fix {
-            lines.append("地图蓝点原始坐标距解析目标：\(Geo.distance(model.targetPoint, fix.point)) m")
-            lines.append("地图蓝点换算后距解析目标：\(Geo.distance(model.targetPoint, model.mapDatum.wgs(fromMap: fix.coordinate))) m")
+            lines.append("地图蓝点原始坐标距实际发送坐标：\(Geo.distance(model.targetPoint, fix.point)) m")
+            lines.append("地图蓝点换算后距实际发送坐标：\(Geo.distance(model.targetPoint, model.mapDatum.wgs(fromMap: fix.coordinate))) m")
         }
         return lines.joined(separator: "\n\n")
     }
@@ -208,11 +208,11 @@ private struct CoordinateDiagnostics: View {
         List {
             Section("目标") {
                 coordinateRow("选点坐标", value: coordinate(GeoPoint(model.target.latitude, model.target.longitude)))
-                coordinateRow("解析目标", value: coordinate(model.targetPoint))
+                coordinateRow("实际发送坐标", value: coordinate(model.targetPoint))
                 LabeledContent("随机偏移半径", value: "\(model.target.jitterMeters) m")
                 LabeledContent("随机精度", value: model.target.jitterAccuracy ? "开启" : "关闭")
                 if model.target.mode == .path {
-                    Text("路径模式下，解析目标为起点；逐帧发送位置请核对协议日志。")
+                    Text("路径模式下，实际发送坐标为起点；逐帧发送位置请核对协议日志。")
                         .font(.footnote).foregroundStyle(AppTheme.secondary)
                 }
             }
