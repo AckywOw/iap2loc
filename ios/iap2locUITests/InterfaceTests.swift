@@ -155,7 +155,7 @@ final class InterfaceTests: XCTestCase {
             (self.mapElement().value as? String)?.contains("目标标记") == true
         }, object: nil)
         XCTAssertEqual(XCTWaiter.wait(for: [visibleTarget], timeout: 5), .completed,
-                       "a small offset range must retain a visible target marker")
+                       "a small offset range must retain a visible target marker; map state: \(String(describing: mapElement().value))")
         XCTAssertEqual(app.staticTexts["console.target.coordinates"].label, selected)
     }
 

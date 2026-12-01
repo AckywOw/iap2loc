@@ -150,8 +150,6 @@ struct ConsoleView: View {
                 }
             }
         )
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("console.map")
     }
 
     // MARK: - Header
