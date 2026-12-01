@@ -184,6 +184,17 @@ struct MapPicker: UIViewRepresentable {
             } else if !visible && !pins.isEmpty {
                 mapView.removeAnnotations(pins)
             }
+            // MapKit 的无障碍树使用虚拟地图元素，不保证公开原生标记视图的标识。
+            // 在地图本身提供当前可视状态，供旁白读取。
+            let description: String
+            if !drawnShowsTarget {
+                description = "未选择目标"
+            } else if drawnMode == .point, let radius = drawnOffsetRadius {
+                description = "\(visible ? "目标标记" : "随机偏移范围")，偏移半径 \(String(format: "%.1f", radius)) 米"
+            } else {
+                description = drawnMode == .path ? "路径起点" : "目标标记"
+            }
+            if mapView.accessibilityValue != description { mapView.accessibilityValue = description }
         }
 
         /// 以米为单位的真实地理范围，随地图缩放；半径为零时不绘制虚假的最小圈。
@@ -301,6 +312,7 @@ struct MapPicker: UIViewRepresentable {
                 ?? TargetAnnotationView(annotation: annotation, reuseIdentifier: identifier)
             view.annotation = annotation
             view.canShowCallout = false
+            view.displayPriority = .required
             view.accessibilityLabel = annotation.title ?? "目标位置"
             view.accessibilityIdentifier = "console.target.marker"
             DispatchQueue.main.async { [weak self, weak mapView] in

@@ -142,13 +142,20 @@ final class InterfaceTests: XCTestCase {
         setQuickSwitch("console.quick.randomOffset", enabled: true)
         let handle = app.buttons["console.panel.toggle"]
         if handle.label == "收起控制面板" { handle.tap() }
-        let marker = app.descendants(matching: .any).matching(identifier: "console.target.marker").firstMatch
         capture("27-offset-50m-default-zoom")
         mapElement().pinch(withScale: 8, velocity: 2)
         capture("28-offset-50m-zoomed-in")
         mapElement().pinch(withScale: 0.125, velocity: -2)
+        // Pinches are centred on the screen rather than the selected coordinate. Keep the
+        // target in the viewport, then zoom out from that known camera position.
+        app.buttons["console.recenter"].tap()
+        mapElement().pinch(withScale: 0.125, velocity: -2)
         capture("29-offset-50m-zoomed-out")
-        XCTAssertTrue(marker.waitForExistence(timeout: 5), "a small offset range must retain a visible target marker")
+        let visibleTarget = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            (self.mapElement().value as? String)?.contains("目标标记") == true
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [visibleTarget], timeout: 5), .completed,
+                       "a small offset range must retain a visible target marker")
         XCTAssertEqual(app.staticTexts["console.target.coordinates"].label, selected)
     }
 
