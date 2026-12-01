@@ -211,7 +211,11 @@ final class AppModel: ObservableObject {
             routeDirty = true
             rebased = true
         }
-        if rebased { applyDraft(quiet: true) }
+        if rebased {
+            let pendingDeviceFix = awaitingDeviceLocation
+            applyDraft(quiet: true)
+            awaitingDeviceLocation = pendingDeviceFix
+        }
     }
 
     var identityWarning: String? { identity.warning }
@@ -441,6 +445,11 @@ final class AppModel: ObservableObject {
               abs(latitude) <= 90, abs(longitude) <= 180 else {
             if !quiet { showToast("经纬度格式不正确") }
             return false
+        }
+
+        if let selection = mapTargetSelection,
+           latitude != selection.applied.latitude || longitude != selection.applied.longitude {
+            mapTargetSelection = nil
         }
 
         // An explicit edit supersedes an outstanding "use current location" request.
