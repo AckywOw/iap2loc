@@ -137,6 +137,17 @@ final class InterfaceTests: XCTestCase {
         XCTAssertEqual(marker.frame.height, 22, accuracy: 1)
     }
 
+    private func waitForOnboardingPage(_ title: String) {
+        let heading = app.staticTexts[title]
+        let settled = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            guard heading.exists else { return false }
+            let frame = heading.frame
+            let window = self.app.windows.firstMatch.frame
+            return frame.minX >= window.minX + 18 && frame.maxX <= window.maxX - 18
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [settled], timeout: 5), .completed)
+    }
+
     private func checkOnboarding(appearance: String, prefix: String) {
         launch()
         openAppearance()
@@ -153,10 +164,12 @@ final class InterfaceTests: XCTestCase {
         capture("\(prefix)-onboarding-introduction")
         app.buttons["onboarding.next"].tap()
         XCTAssertTrue(app.buttons["onboarding.import"].waitForExistence(timeout: 5))
+        waitForOnboardingPage("导入 MFi 身份")
         XCTAssertFalse(app.staticTexts["它是怎么工作的"].exists)
         capture("\(prefix)-onboarding-identity")
         app.buttons["onboarding.next"].tap()
         XCTAssertTrue(app.navigationBars["新手引导 3/3"].waitForExistence(timeout: 5))
+        waitForOnboardingPage("让 iPhone 采信定位")
         capture("\(prefix)-onboarding-system-location")
         app.buttons["onboarding.next"].tap()
         XCTAssertTrue(app.buttons["settings.onboarding"].waitForExistence(timeout: 5))

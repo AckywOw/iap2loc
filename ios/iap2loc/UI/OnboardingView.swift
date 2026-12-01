@@ -124,7 +124,9 @@ struct OnboardingView: View {
             Button {
                 if page == total - 1 { onFinish() } else { withAnimation { page += 1 } }
             } label: {
-                Text(page == total - 1 ? "开始使用" : "下一步").frame(maxWidth: .infinity)
+                Text(page == total - 1 ? "开始使用" : "下一步")
+                    .foregroundStyle(page == 0 && !accepted ? AppTheme.secondary : AppTheme.onAccent)
+                    .frame(maxWidth: .infinity)
             }
             .buttonStyle(.borderedProminent)
             .disabled(page == 0 && !accepted)
