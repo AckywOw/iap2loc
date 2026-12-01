@@ -76,12 +76,18 @@ final class InterfaceTests: XCTestCase {
         }
         for _ in 0..<12 {
             if isVisible() { return }
-            if element.exists && !element.frame.isEmpty && element.frame.midY < details.frame.midY {
-                details.swipeDown(velocity: .slow)
+            if element.exists && !element.frame.isEmpty {
+                let viewport = details.frame.intersection(app.windows.firstMatch.frame)
+                let frame = element.frame
+                let delta = frame.minY < viewport.minY ? min(80, viewport.minY - frame.minY + 12)
+                    : -min(80, max(20, frame.maxY - viewport.maxY + 12))
+                let start = details.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+                start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: delta)))
             } else {
                 details.swipeUp(velocity: .slow)
             }
         }
+        if !isVisible() { capture("panel-action-not-visible") }
         XCTAssertTrue(isVisible(), "panel action must be fully visible before opening its sheet")
     }
 
@@ -161,6 +167,12 @@ final class InterfaceTests: XCTestCase {
         reveal(consent)
         let native = consent.switches.firstMatch
         (native.exists ? native : consent).tap()
+        let next = app.buttons["onboarding.next"]
+        if !next.isEnabled {
+            // SwiftUI sometimes exposes the label and switch as a single wrapper on SE.
+            consent.coordinate(withNormalizedOffset: CGVector(dx: 0.94, dy: 0.5)).tap()
+        }
+        XCTAssertTrue(next.isEnabled, "the consent switch must enable the next step")
         capture("\(prefix)-onboarding-introduction")
         app.buttons["onboarding.next"].tap()
         XCTAssertTrue(app.buttons["onboarding.import"].waitForExistence(timeout: 5))
