@@ -3,7 +3,7 @@ import SwiftUI
 /// 与完整参数页编辑同一份已应用草稿，随机结果直接读取定位模型。
 struct LocationQuickControls: View {
     @ObservedObject var model: AppModel
-    @State private var previousRadius = 50.0
+    @Binding var previousRadius: Double
     @State private var sliderLimit = 500.0
 
     private var radius: Double { max(0, Double(model.draft.jitter) ?? 0) }
@@ -54,6 +54,8 @@ struct LocationQuickControls: View {
                 .font(.subheadline).foregroundStyle(AppTheme.secondary)
                 .toggleStyle(.switch).tint(AppTheme.accent)
                 .accessibilityIdentifier("console.quick.random\(id == "altitude" ? "Altitude" : "Accuracy")")
+                // 与 44 pt 点击区域内的 28 pt 加减圆形右缘对齐。
+                .padding(.trailing, 8)
             if random {
                 rangeRow("最小", title: title, key: minimumKey, fallback: defaultMinimum,
                          floor: floor, ceilingKey: maximumKey, ceilingFallback: defaultMaximum, id: "\(id)Min")
@@ -120,24 +122,27 @@ struct LocationQuickControls: View {
             }))
             .font(.subheadline.weight(.semibold)).toggleStyle(.switch).tint(AppTheme.accent)
             .accessibilityIdentifier("console.quick.randomOffset")
-            HStack {
-                Text("偏移半径").font(.subheadline).foregroundStyle(AppTheme.secondary)
-                Spacer(minLength: 4)
-                Text(String(format: "%.1f m", radius))
-                    .font(.system(.subheadline, design: .monospaced).weight(.semibold))
-                    .accessibilityIdentifier("console.quick.jitter.value")
-            }
-            HStack(spacing: 4) {
-                adjustmentButton("减小偏移半径", symbol: "minus", id: "jitter.decrease") {
-                    model.setQuickParameter(\.jitter, value: max(0, radius - 5))
+            .padding(.trailing, 8)
+            if radius > 0 {
+                HStack {
+                    Text("偏移半径").font(.subheadline).foregroundStyle(AppTheme.secondary)
+                    Spacer(minLength: 4)
+                    Text(String(format: "%.1f m", radius))
+                        .font(.system(.subheadline, design: .monospaced).weight(.semibold))
+                        .accessibilityIdentifier("console.quick.jitter.value")
                 }
-                Slider(value: Binding(get: { radius }, set: { model.setQuickParameter(\.jitter, value: $0) }),
-                       in: 0...max(sliderLimit, radius), step: 1)
-                    .tint(AppTheme.accent).accessibilityLabel("偏移半径")
-                    .accessibilityValue(String(format: "%.1f m", radius))
-                    .accessibilityIdentifier("console.quick.jitter")
-                adjustmentButton("增大偏移半径", symbol: "plus", id: "jitter.increase") {
-                    model.setQuickParameter(\.jitter, value: radius + 5)
+                HStack(spacing: 4) {
+                    adjustmentButton("减小偏移半径", symbol: "minus", id: "jitter.decrease") {
+                        model.setQuickParameter(\.jitter, value: max(0, radius - 5))
+                    }
+                    Slider(value: Binding(get: { radius }, set: { model.setQuickParameter(\.jitter, value: $0) }),
+                           in: 0...max(sliderLimit, radius), step: 1)
+                        .tint(AppTheme.accent).accessibilityLabel("偏移半径")
+                        .accessibilityValue(String(format: "%.1f m", radius))
+                        .accessibilityIdentifier("console.quick.jitter")
+                    adjustmentButton("增大偏移半径", symbol: "plus", id: "jitter.increase") {
+                        model.setQuickParameter(\.jitter, value: radius + 5)
+                    }
                 }
             }
         }

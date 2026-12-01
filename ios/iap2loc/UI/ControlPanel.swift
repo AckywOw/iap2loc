@@ -18,6 +18,7 @@ struct ControlPanel: View {
     @State private var collapsedHeight: CGFloat = 200
     @State private var dragStartHeight: CGFloat?
     @State private var dragOffset: CGFloat = 0
+    @State private var previousRadius = 50.0
     private var upperHeight: CGFloat { max(maxHeight, collapsedHeight) }
     private var interactiveHeight: CGFloat {
         let start = dragStartHeight ?? (expanded ? upperHeight : collapsedHeight)
@@ -303,7 +304,7 @@ struct ControlPanel: View {
     }
 
     private var pointDetails: some View {
-        LocationQuickControls(model: model)
+        LocationQuickControls(model: model, previousRadius: $previousRadius)
     }
 
     private var pathDetails: some View {

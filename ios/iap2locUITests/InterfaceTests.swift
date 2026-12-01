@@ -90,7 +90,8 @@ final class InterfaceTests: XCTestCase {
                 let delta = frame.minY < viewport.minY ? min(80, viewport.minY - frame.minY + 12)
                     : -min(80, max(20, frame.maxY - viewport.maxY + 12))
                 let start = app.coordinate(withNormalizedOffset: .zero)
-                    .withOffset(CGVector(dx: viewport.midX, dy: viewport.midY))
+                    // Keep the vertical drag off sliders and trailing native switches.
+                    .withOffset(CGVector(dx: viewport.minX + 8, dy: viewport.midY))
                 let distance = min(abs(delta), max(20, viewport.height / 2 - 8)) * (delta < 0 ? -1 : 1)
                 start.press(forDuration: 0.1,
                             thenDragTo: start.withOffset(CGVector(dx: 0, dy: distance)),
@@ -247,11 +248,32 @@ final class InterfaceTests: XCTestCase {
         XCTAssertTrue(showsValue, "the full form must update the quick precision control")
     }
 
-    private func enableQuickRandom(_ id: String, expecting range: String) {
+    private func setQuickSwitch(_ id: String, enabled: Bool) {
         let toggle = app.switches[id]
         revealPanelAction(toggle)
-        let native = toggle.switches.firstMatch
-        (native.exists ? native : toggle).coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+        func state() -> String? {
+            let native = toggle.switches.firstMatch
+            return (native.exists ? native.value : toggle.value) as? String
+        }
+        let desired = enabled ? "1" : "0"
+        for _ in 0..<2 {
+            if state() == desired { return }
+            // Child UISwitch coordinates can be relative to an unclipped SwiftUI host.
+            // Use the already-visible labelled row's screen frame instead.
+            let frame = toggle.frame
+            app.coordinate(withNormalizedOffset: .zero)
+                .withOffset(CGVector(dx: frame.maxX - 25, dy: frame.midY)).tap()
+            let changed = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                state() == desired
+            }, object: nil)
+            if XCTWaiter.wait(for: [changed], timeout: 2) == .completed { return }
+        }
+        capture("quick-switch-not-changed")
+        XCTAssertEqual(state(), desired, "the real random switch must reach the requested state")
+    }
+
+    private func enableQuickRandom(_ id: String, expecting range: String) {
+        setQuickSwitch(id, enabled: true)
         XCTAssertTrue(app.buttons[range].waitForExistence(timeout: 5))
     }
 
@@ -296,10 +318,7 @@ final class InterfaceTests: XCTestCase {
         XCTAssertEqual(Double(accuracyField.value as? String ?? ""), 11)
         app.navigationBars.buttons["取消"].tap()
 
-        let toggle = app.switches["console.quick.randomAltitude"]
-        revealPanelAction(toggle)
-        let native = toggle.switches.firstMatch
-        (native.exists ? native : toggle).coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+        setQuickSwitch("console.quick.randomAltitude", enabled: false)
         XCTAssertTrue(app.buttons["console.quick.altitude.increase"].isEnabled)
         XCTAssertEqual(app.staticTexts["console.quick.altitude.value"].label, "0.0 m")
     }
@@ -311,6 +330,8 @@ final class InterfaceTests: XCTestCase {
         app.tabBars.buttons["控制台"].tap()
         selectCoordinate()
         let slider = app.sliders["console.quick.jitter"]
+        XCTAssertFalse(slider.exists)
+        setQuickSwitch("console.quick.randomOffset", enabled: true)
         revealPanelAction(slider)
         slider.adjust(toNormalizedSliderPosition: 0.2)
         let radiusLabel = app.staticTexts["console.quick.jitter.value"].label
@@ -324,6 +345,12 @@ final class InterfaceTests: XCTestCase {
         reveal(radiusField)
         XCTAssertEqual(Double(radiusField.value as? String ?? "") ?? -1, radius, accuracy: 0.1)
         app.navigationBars.buttons["取消"].tap()
+        setQuickSwitch("console.quick.randomOffset", enabled: false)
+        XCTAssertFalse(slider.exists)
+        XCTAssertFalse(app.staticTexts["console.quick.jitter.value"].exists)
+        app.buttons["console.panel.toggle"].tap()
+        setQuickSwitch("console.quick.randomOffset", enabled: true)
+        XCTAssertEqual(app.staticTexts["console.quick.jitter.value"].label, radiusLabel)
     }
 
     func testConsoleSelectionPathAndSearch() {
