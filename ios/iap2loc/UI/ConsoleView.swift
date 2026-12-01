@@ -102,8 +102,8 @@ struct ConsoleView: View {
 
     private var map: some View {
         MapPicker(
-            target: MapDatum.map(displayedTarget),
-            route: model.targetSelected && model.draft.mode == .path ? model.route.map { MapDatum.map($0.point) } : [],
+            target: model.mapDatum.map(displayedTarget),
+            route: model.targetSelected && model.draft.mode == .path ? model.route.map { model.mapDatum.map($0.point) } : [],
             mode: model.draft.mode,
             showsTarget: model.targetSelected,
             showsSystemLocation: model.reporter.isAuthorized && model.reportedLocation != nil,
@@ -122,7 +122,7 @@ struct ConsoleView: View {
             },
             onLongPress: { coordinate in
                 guard model.draft.mode == .path, !model.route.isEmpty else { return }
-                let tapped = MapDatum.wgs(fromMap: coordinate)
+                let tapped = model.mapDatum.wgs(fromMap: coordinate)
                 var nearest = 0
                 var nearestDistance = Double.greatestFiniteMagnitude
                 for (index, vertex) in model.route.enumerated() {

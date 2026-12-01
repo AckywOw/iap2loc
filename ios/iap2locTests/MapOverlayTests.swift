@@ -95,10 +95,10 @@ final class MapOverlayTests: XCTestCase {
     }
     func testMapDiagnosticsKeepNativeFixSeparateFromItsRenderedPosition() throws {
         let now = Date()
-        let coordinate = CLLocationCoordinate2D(latitude: 26.23862, longitude: 119.47109)
+        let coordinate = CLLocationCoordinate2D(latitude: 31.2304, longitude: 121.4737)
         let location = CLLocation(coordinate: coordinate, altitude: 0, horizontalAccuracy: 5,
                                   verticalAccuracy: 5, timestamp: now)
-        let marker = CLLocationCoordinate2D(latitude: 26.23562, longitude: 119.47509)
+        let marker = CLLocationCoordinate2D(latitude: 31.2274, longitude: 121.4787)
         let sample = try XCTUnwrap(MapLocationObservation(location: location, markerCoordinate: marker, now: now))
         XCTAssertEqual(sample.fix.latitude, coordinate.latitude)
         XCTAssertEqual(sample.fix.longitude, coordinate.longitude)
@@ -110,11 +110,11 @@ final class MapOverlayTests: XCTestCase {
 
     func testMapDiagnosticsNeverInventAnUnavailableLocation() throws {
         XCTAssertNil(MapLocationObservation(location: nil, markerCoordinate: nil))
-        let location = CLLocation(latitude: 26.23862, longitude: 119.47109)
+        let location = CLLocation(latitude: 31.2304, longitude: 121.4737)
         let sample = try XCTUnwrap(MapLocationObservation(location: location,
             markerCoordinate: CLLocationCoordinate2D(latitude: 1000, longitude: 1000)))
         XCTAssertNil(sample.markerPoint)
-        XCTAssertEqual(sample.fix.latitude, 26.23862)
+        XCTAssertEqual(sample.fix.latitude, 31.2304)
     }
 
 }

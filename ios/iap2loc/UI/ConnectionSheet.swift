@@ -18,7 +18,7 @@ struct ConnectionSheet: View {
                                    symbol: model.locationStatus.symbol)
                     }
                     LabeledContent("运行", value: model.locationState.title)
-                    LabeledContent("坐标策略", value: MapDatum.policyDescription)
+                    LabeledContent("坐标策略", value: model.mapDatum.policyDescription)
                     LabeledContent("系统采纳") {
                         Text(model.verificationText)
                             .font(.footnote)
@@ -186,6 +186,8 @@ private struct CoordinateDiagnostics: View {
     private var report: String {
         var lines = ["iap2loc \(AppModel.version) 定位坐标诊断",
                      "模式：\(model.target.mode.rawValue)",
+                     "地图坐标：" + model.mapDatum.policyDescription,
+                     "目标在地图中：" + coordinate(GeoPoint(model.targetOnMap.latitude, model.targetOnMap.longitude)),
                      "选点：" + coordinate(GeoPoint(model.target.latitude, model.target.longitude)),
                      "解析目标：" + coordinate(model.targetPoint),
                      "随机偏移半径：\(model.target.jitterMeters) m",
@@ -197,6 +199,7 @@ private struct CoordinateDiagnostics: View {
         }
         if let fix = model.mapLocationObservation?.fix {
             lines.append("地图蓝点原始坐标距解析目标：\(Geo.distance(model.targetPoint, fix.point)) m")
+            lines.append("地图蓝点换算后距解析目标：\(Geo.distance(model.targetPoint, model.mapDatum.wgs(fromMap: fix.coordinate))) m")
         }
         return lines.joined(separator: "\n\n")
     }
@@ -222,6 +225,8 @@ private struct CoordinateDiagnostics: View {
                     .font(.system(.footnote, design: .monospaced)).textSelection(.enabled)
                 if let fix = model.mapLocationObservation?.fix {
                     LabeledContent("蓝点原始坐标距目标", value: Geo.distance(model.targetPoint, fix.point).distanceText)
+                    LabeledContent("蓝点换算后距目标", value: Geo.distance(model.targetPoint,
+                        model.mapDatum.wgs(fromMap: fix.coordinate)).distanceText)
                 }
                 if let point = model.mapLocationObservation?.markerPoint {
                     coordinateRow("屏幕位置反算", value: coordinate(point))

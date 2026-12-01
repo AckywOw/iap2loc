@@ -122,6 +122,10 @@ final class AppModel: ObservableObject {
     @Published var mapRecenterToken = 0
     /// MapKit observations stay separate from CLLocationManager and all streaming state.
     @Published private(set) var mapLocationObservation: MapLocationObservation?
+    @Published private(set) var mapDatum = MapDatum()
+    private var targetCoordinateChangedAt = Date()
+    private var mapTargetSelection: NativeMapSelection?
+    private var mapRouteSelections: [Int: NativeMapSelection] = [:]
 
     @Published var endpointAvailable = VirtualAccessory.isAvailable
     @Published var endpointDiagnostics = "正在读取端点诊断…"
@@ -157,7 +161,7 @@ final class AppModel: ObservableObject {
 
     /// The target drawn on Apple Maps: same place, expressed in the map's datum.
     var targetOnMap: CLLocationCoordinate2D {
-        MapDatum.map(targetPoint)
+        mapDatum.map(targetPoint)
     }
 
     /// Compare target and unmodified system observation in the same WGS-84 coordinate space.
@@ -168,6 +172,46 @@ final class AppModel: ObservableObject {
 
     func recordMapLocation(_ observation: MapLocationObservation?) {
         if mapLocationObservation != observation { mapLocationObservation = observation }
+        refreshMapDatum()
+    }
+
+    private func refreshMapDatum() {
+        let system = reporter.fix
+        let stationarySince: Date? = target.mode == .point && hasRunningSession &&
+            system.map { Geo.distance(targetPoint, $0.point) <= 2 } == true ? targetCoordinateChangedAt : nil
+        var verified = mapDatum
+        guard verified.observe(system: system, map: mapLocationObservation?.fix,
+                               stationaryTargetSince: stationarySince) else { return }
+        let previous = mapDatum
+        mapDatum = verified
+        places = []
+        Log.info("地图坐标验证：\(verified.projection.rawValue)")
+        guard previous.projection != verified.projection else { return }
+
+        // Preserve the physical place of native selections made before validation. Explicit
+        // WGS-84/device inputs have no native reference and are never rewritten here.
+        var rebased = false
+        if var selection = mapTargetSelection, targetSelected,
+           Double(draft.latitude) == selection.applied.latitude,
+           Double(draft.longitude) == selection.applied.longitude {
+            let point = selection.resolved(in: verified)
+            draft.latitude = String(format: "%.8f", point.latitude)
+            draft.longitude = String(format: "%.8f", point.longitude)
+            selection.applied = GeoPoint(Double(draft.latitude) ?? point.latitude,
+                                         Double(draft.longitude) ?? point.longitude)
+            mapTargetSelection = selection
+            rebased = true
+        }
+        for (index, var selection) in mapRouteSelections {
+            guard route.indices.contains(index), route[index].point == selection.applied else { continue }
+            let point = selection.resolved(in: verified)
+            route[index].point = point
+            selection.applied = point
+            mapRouteSelections[index] = selection
+            routeDirty = true
+            rebased = true
+        }
+        if rebased { applyDraft(quiet: true) }
     }
 
     var identityWarning: String? { identity.warning }
@@ -218,6 +262,7 @@ final class AppModel: ObservableObject {
                           identity.objectWillChange.eraseToAnyPublisher(),
                           reporter.objectWillChange.eraseToAnyPublisher()] {
             publisher.receive(on: RunLoop.main).sink { [weak self] _ in
+                self?.refreshMapDatum()
                 self?.updateLocationStatus()
                 self?.objectWillChange.send()
             }.store(in: &cancellables)
@@ -285,6 +330,7 @@ final class AppModel: ObservableObject {
     func refresh() {
         target = manager.target.snapshot()
         sessions = manager.list().map(SessionSnapshot.init)
+        refreshMapDatum()
 
         if awaitingDeviceLocation, let fix = reportedLocation {
             let location = CLLocation(latitude: fix.latitude, longitude: fix.longitude)
@@ -401,7 +447,7 @@ final class AppModel: ObservableObject {
         awaitingDeviceLocation = false
         var update = TargetUpdate()
         update.mode = draft.mode
-        // Native MapKit, Core Location and internal targets share the public WGS-84 contract.
+        // Manual fields are WGS-84; conversion only occurs at native map boundaries.
         let point = GeoPoint(latitude, longitude)
         update.latitude = point.latitude
         update.longitude = point.longitude
@@ -422,6 +468,9 @@ final class AppModel: ObservableObject {
         update.pathLoop = draft.pathLoop
         if routeDirty { update.route = route }
 
+        if target.latitude != latitude || target.longitude != longitude || target.mode != draft.mode {
+            targetCoordinateChangedAt = Date()
+        }
         manager.applyTarget(update, rate: draft.rate)
         routeDirty = false
 
@@ -431,19 +480,24 @@ final class AppModel: ObservableObject {
         return true
     }
 
-    /// Preserve native map coordinates at the WGS-84 boundary.
+    /// Convert once at the verified native map boundary.
     func setPoint(fromMap latitude: Double, longitude: Double) {
-        let point = MapDatum.wgs(fromMap: latitude, longitude)
+        let point = mapDatum.wgs(fromMap: latitude, longitude)
         setPoint(latitude: point.latitude, longitude: point.longitude)
+        mapTargetSelection = NativeMapSelection(native: GeoPoint(latitude, longitude),
+                                                applied: GeoPoint(target.latitude, target.longitude))
     }
 
     func addRoutePoint(fromMap latitude: Double, longitude: Double) {
-        let point = MapDatum.wgs(fromMap: latitude, longitude)
+        let point = mapDatum.wgs(fromMap: latitude, longitude)
         addRoutePoint(latitude: point.latitude, longitude: point.longitude)
+        mapRouteSelections[route.count - 1] = NativeMapSelection(
+            native: GeoPoint(latitude, longitude), applied: point)
     }
 
     /// Used by the map, favorites and place search: everything applies immediately.
     func setPoint(latitude: Double, longitude: Double, altitude: Double? = nil, name: String? = nil) {
+        mapTargetSelection = nil
         draft.latitude = String(format: "%.6f", latitude)
         draft.longitude = String(format: "%.6f", longitude)
         if let altitude { draft.altitude = String(format: "%.1f", altitude) }
@@ -461,6 +515,7 @@ final class AppModel: ObservableObject {
         userMovedTarget = true
         targetSelected = false
         targetName = nil
+        mapTargetSelection = nil
         updateLocationStatus()
         Log.info("已清除目标位置")
     }
@@ -485,6 +540,7 @@ final class AppModel: ObservableObject {
         draft.mode = mode
         if mode == .path && route.isEmpty && targetSelected {
             route = [RouteVertex(GeoPoint(target.latitude, target.longitude))]
+            mapRouteSelections = mapTargetSelection.map { [0: $0] } ?? [:]
             routeDirty = true
         }
         applyDraft(quiet: true)
@@ -494,7 +550,12 @@ final class AppModel: ObservableObject {
 
     func addRoutePoint(latitude: Double, longitude: Double) {
         route.append(RouteVertex(GeoPoint(latitude, longitude)))
-        if route.count > LocationTarget.maxRoutePoints { route.removeFirst() }
+        if route.count > LocationTarget.maxRoutePoints {
+            route.removeFirst()
+            mapRouteSelections = Dictionary(uniqueKeysWithValues: mapRouteSelections.compactMap {
+                $0.key > 0 ? ($0.key - 1, $0.value) : nil
+            })
+        }
         routeDirty = true
         draft.mode = .path
         userMovedTarget = true
@@ -505,12 +566,16 @@ final class AppModel: ObservableObject {
     func removeRoutePoint(at index: Int) {
         guard route.indices.contains(index) else { return }
         route.remove(at: index)
+        mapRouteSelections = Dictionary(uniqueKeysWithValues: mapRouteSelections.compactMap {
+            $0.key == index ? nil : ($0.key > index ? $0.key - 1 : $0.key, $0.value)
+        })
         routeDirty = true
         applyDraft(quiet: true)
     }
 
     func clearRoute() {
         route.removeAll()
+        mapRouteSelections.removeAll()
         routeDirty = true
         applyDraft(quiet: true)
     }
@@ -519,6 +584,8 @@ final class AppModel: ObservableObject {
         do {
             let vertices = try GPX.parse(url: url)
             route = vertices
+            mapTargetSelection = nil
+            mapRouteSelections.removeAll()
             routeDirty = true
             draft.mode = .path
             userMovedTarget = true
@@ -534,6 +601,7 @@ final class AppModel: ObservableObject {
 
     func undoRoutePoint() {
         guard !route.isEmpty else { return }
+        mapRouteSelections.removeValue(forKey: route.count - 1)
         route.removeLast()
         routeDirty = true
         applyDraft(quiet: true)
@@ -571,10 +639,12 @@ final class AppModel: ObservableObject {
         guard !searching else { return }
         searching = true
         searchError = nil
-        PlaceSearchService.search(placeQuery, near: GeoPoint(target.latitude, target.longitude)) { [weak self] result in
+        let searchDatum = mapDatum
+        PlaceSearchService.search(placeQuery, near: GeoPoint(target.latitude, target.longitude), datum: searchDatum) { [weak self] result in
             Task { @MainActor in
                 guard let self else { return }
                 self.searching = false
+                guard searchDatum == self.mapDatum else { self.searchPlaces(); return }
                 switch result {
                 case let .success(places):
                     self.places = places
@@ -588,7 +658,10 @@ final class AppModel: ObservableObject {
     }
 
     func usePlace(_ place: Place) {
-        setPoint(latitude: place.latitude, longitude: place.longitude, name: place.name)
+        let point = place.mapPoint.map { mapDatum.wgs(fromMap: $0) } ?? GeoPoint(place.latitude, place.longitude)
+        setPoint(latitude: point.latitude, longitude: point.longitude, name: place.name)
+        mapTargetSelection = place.mapPoint.map { NativeMapSelection(
+            native: $0, applied: GeoPoint(target.latitude, target.longitude)) }
         placeQuery = place.name
         places = []
         mapRecenterToken += 1

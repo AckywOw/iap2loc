@@ -8,12 +8,13 @@ struct Place: Identifiable {
     var address: String
     var latitude: Double
     var longitude: Double
+    var mapPoint: GeoPoint? = nil
 }
 
 /// Place-name search through MapKit: no API key, no account, and the results are in the same
 /// coordinate space as the map the user is looking at.
 enum PlaceSearchService {
-    static func search(_ query: String, near: GeoPoint?, completion: @escaping (Result<[Place], Error>) -> Void) {
+    static func search(_ query: String, near: GeoPoint?, datum: MapDatum = MapDatum(), completion: @escaping (Result<[Place], Error>) -> Void) {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard trimmed.count >= 2 else {
             completion(.success([]))
@@ -24,7 +25,7 @@ enum PlaceSearchService {
         request.naturalLanguageQuery = trimmed
         if let near {
             request.region = MKCoordinateRegion(
-                center: MapDatum.map(near),
+                center: datum.map(near),
                 latitudinalMeters: 80_000,
                 longitudinalMeters: 80_000
             )
@@ -47,9 +48,10 @@ enum PlaceSearchService {
                         .compactMap { $0 }
                         .joined(separator: " ")
                     // The search results live in the map's datum; the app stores WGS-84.
-                    let point = MapDatum.wgs(fromMap: coordinate)
+                    let point = datum.wgs(fromMap: coordinate)
                     return Place(name: name, address: address,
-                                 latitude: point.latitude, longitude: point.longitude)
+                                 latitude: point.latitude, longitude: point.longitude,
+                                 mapPoint: GeoPoint(coordinate.latitude, coordinate.longitude))
                 }
                 completion(.success(places))
             }
