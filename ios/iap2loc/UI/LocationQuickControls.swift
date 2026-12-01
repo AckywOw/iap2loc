@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Edits the same applied draft as the full parameter form; no separate location state.
+/// 与完整参数页编辑同一份已应用草稿，随机结果直接读取定位模型。
 struct LocationQuickControls: View {
     @ObservedObject var model: AppModel
     @State private var previousRadius = 50.0
@@ -10,12 +10,12 @@ struct LocationQuickControls: View {
 
     var body: some View {
         VStack(spacing: 18) {
-            parameter(title: "海拔", subtitle: "Altitude", key: \.altitude, fallback: 0,
+            parameter(title: "海拔", key: \.altitude, fallback: 0,
                       randomTitle: "随机海拔", randomKey: \.jitterAltitude, id: "altitude",
                       minimumKey: \.altitudeMin, maximumKey: \.altitudeMax,
                       defaultMinimum: 5, defaultMaximum: 20, floor: nil)
             Divider().overlay(AppTheme.separator)
-            parameter(title: "精度", subtitle: "Accuracy", key: \.accuracy, fallback: 5,
+            parameter(title: "精度", key: \.accuracy, fallback: 5,
                       randomTitle: "随机精度", randomKey: \.jitterAccuracy, id: "accuracy",
                       minimumKey: \.accuracyMin, maximumKey: \.accuracyMax,
                       defaultMinimum: 3, defaultMaximum: 12, floor: 0.1)
@@ -28,7 +28,7 @@ struct LocationQuickControls: View {
         .onChange(of: radius) { rememberRadius($0) }
     }
 
-    private func parameter(title: String, subtitle: String, key: WritableKeyPath<TargetDraft, String>,
+    private func parameter(title: String, key: WritableKeyPath<TargetDraft, String>,
                            fallback: Double, randomTitle: String, randomKey: WritableKeyPath<TargetDraft, Bool>,
                            id: String, minimumKey: WritableKeyPath<TargetDraft, String>,
                            maximumKey: WritableKeyPath<TargetDraft, String>,
@@ -37,13 +37,16 @@ struct LocationQuickControls: View {
         return VStack(alignment: .leading, spacing: 8) {
             ViewThatFits(in: .horizontal) {
                 HStack(alignment: .center, spacing: 12) {
-                    heading(title, subtitle: subtitle)
+                    Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(AppTheme.text)
+                        .fixedSize(horizontal: true, vertical: false)
                     Spacer(minLength: 4)
-                    if !random { valueControl(title, key: key, fallback: fallback, floor: floor, id: id) }
+                    valueControl(title, key: key, fallback: fallback, floor: floor, id: id,
+                                 random: random, result: id == "altitude" ? model.target.resolvedAltitude : model.target.resolvedAccuracy)
                 }
                 VStack(alignment: .leading, spacing: 8) {
-                    heading(title, subtitle: subtitle)
-                    if !random { valueControl(title, key: key, fallback: fallback, floor: floor, id: id) }
+                    Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(AppTheme.text)
+                    valueControl(title, key: key, fallback: fallback, floor: floor, id: id,
+                                 random: random, result: id == "altitude" ? model.target.resolvedAltitude : model.target.resolvedAccuracy)
                 }
             }
             Toggle(randomTitle, isOn: Binding(get: { model.draft[keyPath: randomKey] },
@@ -58,14 +61,6 @@ struct LocationQuickControls: View {
                          floor: floor, floorKey: minimumKey, floorFallback: defaultMinimum, id: "\(id)Max")
             }
         }
-    }
-
-    private func heading(_ title: String, subtitle: String) -> some View {
-        VStack(alignment: .leading, spacing: 3) {
-            Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(AppTheme.text)
-            Text(subtitle).font(.caption).foregroundStyle(AppTheme.secondary)
-        }
-        .fixedSize(horizontal: true, vertical: false)
     }
 
     private func rangeRow(_ label: String, title: String, key: WritableKeyPath<TargetDraft, String>,
@@ -92,8 +87,11 @@ struct LocationQuickControls: View {
     private func valueControl(_ title: String, key: WritableKeyPath<TargetDraft, String>, fallback: Double,
                               floor: Double?, floorKey: WritableKeyPath<TargetDraft, String>? = nil,
                               floorFallback: Double = 0, ceilingKey: WritableKeyPath<TargetDraft, String>? = nil,
-                              ceilingFallback: Double = 0, id: String) -> some View {
+                              ceilingFallback: Double = 0, id: String, random: Bool = false,
+                              result: Double? = nil) -> some View {
         let automatic = id == "accuracy" && (Double(model.draft[keyPath: key]) ?? 0) <= 0
+        let displayed = random ? result.map { String(format: "%.1f m", $0) } ?? "—"
+            : automatic ? "自动" : String(format: "%.1f m", Double(model.draft[keyPath: key]) ?? fallback)
         func adjust(_ delta: Double) {
             let raw = Double(model.draft[keyPath: key]) ?? fallback
             let current = id == "accuracy" && raw <= 0 ? fallback : raw
@@ -103,13 +101,13 @@ struct LocationQuickControls: View {
             model.setQuickParameter(key, value: min(max(lower, upper), max(lower, current + delta)))
         }
         return HStack(spacing: 2) {
-            adjustmentButton("减少\(title)", symbol: "minus", id: "\(id).decrease") { adjust(-1) }
-            Text(automatic ? "自动" : String(format: "%.1f m", Double(model.draft[keyPath: key]) ?? fallback))
+            adjustmentButton("减少\(title)", symbol: "minus", id: "\(id).decrease", enabled: !random) { adjust(-1) }
+            Text(displayed)
                 .font(.system(.subheadline, design: .monospaced).weight(.semibold))
                 .foregroundStyle(AppTheme.text).lineLimit(1).minimumScaleFactor(0.65)
                 .frame(minWidth: 72)
                 .accessibilityIdentifier("console.quick.\(id).value")
-            adjustmentButton("增加\(title)", symbol: "plus", id: "\(id).increase") { adjust(1) }
+            adjustmentButton("增加\(title)", symbol: "plus", id: "\(id).increase", enabled: !random) { adjust(1) }
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("console.quick.\(id)")
@@ -151,7 +149,7 @@ struct LocationQuickControls: View {
         sliderLimit = max(sliderLimit, ceil(value / 100) * 100)
     }
 
-    private func adjustmentButton(_ label: String, symbol: String, id: String,
+    private func adjustmentButton(_ label: String, symbol: String, id: String, enabled: Bool = true,
                                   action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: symbol).font(.system(size: 13, weight: .semibold))
@@ -162,5 +160,6 @@ struct LocationQuickControls: View {
         }
         .buttonStyle(.plain).accessibilityLabel(label)
         .accessibilityIdentifier("console.quick.\(id)")
+        .disabled(!enabled).opacity(enabled ? 1 : 0.32)
     }
 }
