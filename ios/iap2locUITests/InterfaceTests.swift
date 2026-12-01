@@ -351,6 +351,12 @@ final class InterfaceTests: XCTestCase {
         capture("37-offset-zero-enabled")
         slider.adjust(toNormalizedSliderPosition: 1)
         revealPanelAction(app.buttons["console.quick.jitter.increase"])
+        // Native slider automation can stop short of the endpoint on Liquid Glass.
+        // Reach the cap through the real stepper, then verify one more tap is clamped.
+        for _ in 0..<10 {
+            if app.staticTexts["console.quick.jitter.value"].label == "50.0 m" { break }
+            app.buttons["console.quick.jitter.increase"].tap()
+        }
         app.buttons["console.quick.jitter.increase"].tap()
         XCTAssertEqual(app.staticTexts["console.quick.jitter.value"].label, "50.0 m")
         XCTAssertEqual(app.staticTexts["console.target.coordinates"].label, selected)
