@@ -224,7 +224,9 @@ final class InterfaceTests: XCTestCase {
         let altitude = app.descendants(matching: .any).matching(identifier: "console.quick.altitude").firstMatch
         revealPanelAction(altitude)
         XCTAssertGreaterThanOrEqual(altitude.buttons.count, 2)
-        altitude.buttons.element(boundBy: 0).tap()
+        XCTAssertFalse(app.staticTexts["console.metric.accuracy"].exists)
+        XCTAssertFalse(app.staticTexts["纬度"].exists)
+        app.buttons["console.quick.altitude.decrease"].tap()
         let config = app.buttons["console.config"]
         revealPanelAction(config)
         openSheet(config, expecting: app.textFields["config.field.海拔 m"])
@@ -243,6 +245,57 @@ final class InterfaceTests: XCTestCase {
             (precision.value as? String)?.contains("42") == true ||
             precision.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "42")).firstMatch.exists
         XCTAssertTrue(showsValue, "the full form must update the quick precision control")
+    }
+
+    func testQuickRandomRangesAndRadiusSlider() {
+        launch()
+        openAppearance()
+        app.buttons["appearance.dark"].tap()
+        app.tabBars.buttons["控制台"].tap()
+        selectCoordinate()
+
+        func enableRandom(_ id: String, expecting range: String) {
+            let toggle = app.switches[id]
+            revealPanelAction(toggle)
+            let native = toggle.switches.firstMatch
+            (native.exists ? native : toggle).coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+            XCTAssertTrue(app.buttons[range].waitForExistence(timeout: 5))
+        }
+        enableRandom("console.quick.randomAltitude", expecting: "console.quick.altitudeMin.increase")
+        let altitudeMin = app.buttons["console.quick.altitudeMin.increase"]
+        revealPanelAction(altitudeMin)
+        altitudeMin.tap()
+        XCTAssertFalse(app.buttons["console.quick.altitude.increase"].exists)
+        capture("35-quick-altitude-range-dark")
+
+        enableRandom("console.quick.randomAccuracy", expecting: "console.quick.accuracyMax.decrease")
+        let accuracyMax = app.buttons["console.quick.accuracyMax.decrease"]
+        revealPanelAction(accuracyMax)
+        accuracyMax.tap()
+        XCTAssertFalse(app.buttons["console.quick.accuracy.increase"].exists)
+        capture("36-quick-accuracy-range-dark")
+
+        let slider = app.sliders["console.quick.jitter"]
+        revealPanelAction(slider)
+        slider.adjust(toNormalizedSliderPosition: 0.2)
+        let radiusLabel = app.staticTexts["console.quick.jitter.value"].label
+        let radius = Double(radiusLabel.replacingOccurrences(of: " m", with: "")) ?? 0
+        XCTAssertGreaterThan(radius, 0)
+        capture("37-quick-radius-slider-dark")
+
+        let config = app.buttons["console.config"]
+        revealPanelAction(config)
+        openSheet(config, expecting: app.textFields["config.field.半径 m"])
+        let radiusField = app.textFields["config.field.半径 m"]
+        reveal(radiusField)
+        XCTAssertEqual(Double(radiusField.value as? String ?? "") ?? -1, radius, accuracy: 0.1)
+        let altitudeField = app.textFields["config.field.高度最小"]
+        reveal(altitudeField)
+        XCTAssertEqual(Double(altitudeField.value as? String ?? ""), 6)
+        let accuracyField = app.textFields["config.field.精度最大"]
+        reveal(accuracyField)
+        XCTAssertEqual(Double(accuracyField.value as? String ?? ""), 11)
+        app.navigationBars.buttons["取消"].tap()
     }
 
     func testConsoleSelectionPathAndSearch() {
