@@ -343,6 +343,13 @@ final class InterfaceTests: XCTestCase {
         XCTAssertEqual(app.staticTexts["console.target.coordinates"].label, selected)
         revealPanelAction(slider)
         slider.adjust(toNormalizedSliderPosition: 0)
+        let decreaseRadius = app.buttons["console.quick.jitter.decrease"]
+        revealPanelAction(decreaseRadius)
+        for _ in 0..<10 {
+            if app.staticTexts["console.quick.jitter.value"].label == "0.0 m" { break }
+            decreaseRadius.tap()
+        }
+        decreaseRadius.tap()
         XCTAssertTrue(slider.exists, "zero radius must not close the front-end switch")
         XCTAssertEqual(app.staticTexts["console.quick.jitter.value"].label, "0.0 m")
         let offset = app.switches["console.quick.randomOffset"]
