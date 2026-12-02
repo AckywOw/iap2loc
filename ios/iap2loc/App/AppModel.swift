@@ -115,6 +115,7 @@ final class AppModel: ObservableObject {
     @Published var routeDirty = false
     @Published private(set) var pathMovementPaused = false
     @Published private(set) var pathSeeking = false
+    private var pathSessionStarted = false
     @Published private(set) var routeUndoCount = 0
     private var routeUndoHistory: [RouteEditSnapshot] = []
     @Published var pathSpeedProfile: PathSpeedProfile = .walking
@@ -170,7 +171,7 @@ final class AppModel: ObservableObject {
 
     /// Lock geometry for the entire requested path session, including retries and teardown.
     var routeEditingLocked: Bool {
-        draft.mode == .path && (accessory.isLocationDesired || locationState == .stopping)
+        draft.mode == .path && (accessory.isLocationDesired || (pathSessionStarted && locationState == .stopping))
     }
     @discardableResult private func allowRouteEditing() -> Bool {
         guard !routeEditingLocked else { showToast("请先停止定位再修改路径"); return false }
@@ -414,6 +415,7 @@ final class AppModel: ObservableObject {
     }
 
     private func updateLocationStatus() {
+        if !accessory.isLocationDesired && locationState != .stopping { pathSessionStarted = false }
         let connected = accessoryState.isReady && accessory.isLocationDesired
         if connected && !wasConnected { connectionBeganAt = Date() }
         if !connected { connectionBeganAt = nil }
@@ -462,6 +464,7 @@ final class AppModel: ObservableObject {
         wasConnected = false
         invalidateRouteRequest()
         accessory.startLocation(rate: draft.rate)
+        pathSessionStarted = draft.mode == .path && accessory.isLocationDesired
         updateLocationStatus()
         liveActivity.begin(statusStore.snapshot, desired: accessory.isLocationDesired, enabled: settings.liveActivities, foreground: sceneActive)
         refreshLater()

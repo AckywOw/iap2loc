@@ -127,12 +127,25 @@ jobs:
           xcodebuild -project iap2loc.xcodeproj -scheme iap2loc -configuration Debug \
             -destination 'id=${{ matrix.device == 'glass' && steps.simulator.outputs.udid || steps.simulator.outputs.compact }}' \
             -derivedDataPath build CODE_SIGNING_ALLOWED=NO build-for-testing -quiet 2>&1 | tee "$RUNNER_TEMP/build.log"
-      - name: Run unit tests and affected UI tests without rebuilding
+      - name: Run unit tests first without rebuilding
+        working-directory: ios
+        run: |
+          set -o pipefail
+          xcodebuild -project iap2loc.xcodeproj -scheme iap2loc -configuration Debug \
+            -destination 'id=${{ matrix.device == 'glass' && steps.simulator.outputs.udid || steps.simulator.outputs.compact }}' \
+            -derivedDataPath build -resultBundlePath build/UnitResults.xcresult \
+            -parallel-testing-enabled NO -only-testing:iap2locTests \
+            CODE_SIGNING_ALLOWED=NO test-without-building 2>&1 | tee "$RUNNER_TEMP/unit.log"
+      - name: Run affected UI tests without rebuilding
         working-directory: ios
         run: |
           set -o pipefail
           python3 -c 'import json,os,pathlib; p=json.loads(os.environ["UI_TEST_PLAN"]); pathlib.Path(os.environ["RUNNER_TEMP"],"ui-test-plan.json").write_text(json.dumps(p,ensure_ascii=False,indent=2)); print("Selected UI cases:",len(p["selected_tests"]),"/",p["available_count"])'
-          test_args=("-only-testing:iap2locTests")
+          if python3 -c 'import json,os,sys; sys.exit(0 if not json.loads(os.environ["UI_TEST_PLAN"])["selected_tests"] else 1)'; then
+            mv build/UnitResults.xcresult build/Results.xcresult
+            exit 0
+          fi
+          test_args=()
           if python3 -c 'import json,os,sys; sys.exit(0 if json.loads(os.environ["UI_TEST_PLAN"])["run_all_ui"] else 1)'; then
             test_args+=("-only-testing:iap2locUITests")
           else
@@ -158,6 +171,10 @@ jobs:
             mkdir -p build/ui-screenshots
             xcrun xcresulttool export attachments --path build/Results.xcresult --output-path build/ui-screenshots
             xcrun xcresulttool get test-results summary --path build/Results.xcresult > build/ui-screenshots/summary.json
+          fi
+          if [ -d build/UnitResults.xcresult ]; then
+            mkdir -p build/ui-screenshots
+            xcrun xcresulttool get test-results summary --path build/UnitResults.xcresult > build/ui-screenshots/unit-summary.json
           fi
       - name: Verify screenshot evidence
         run: python3 -B scripts/ios/select-ui-tests.py --verify ios/build/ui-screenshots --plan "$RUNNER_TEMP/ui-test-plan.json"
