@@ -550,7 +550,6 @@ final class InterfaceTests: XCTestCase {
         reveal(favorite)
         favorite.tap()
         XCTAssertTrue(app.staticTexts[name].waitForExistence(timeout: 5))
-        expandPanel()
         let point = app.segmentedControls.buttons["单点"]
         revealPanelAction(point)
         point.tap()
@@ -558,14 +557,17 @@ final class InterfaceTests: XCTestCase {
             !self.app.buttons["console.route.draw"].exists
         }, object: nil)
         XCTAssertEqual(XCTWaiter.wait(for: [single], timeout: 5), .completed)
-        app.buttons["console.panel.toggle"].tap()
+        if app.buttons["console.panel.toggle"].label == "收起控制面板" {
+            app.buttons["console.panel.toggle"].tap()
+        }
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.43, dy: 0.35)).tap()
         XCTAssertEqual(app.staticTexts["console.target.title"].label, "已选择位置")
-        expandPanel()
         revealPanelAction(path)
         path.tap()
         XCTAssertTrue(app.buttons["console.route.draw"].waitForExistence(timeout: 5))
-        app.buttons["console.panel.toggle"].tap()
+        if app.buttons["console.panel.toggle"].label == "收起控制面板" {
+            app.buttons["console.panel.toggle"].tap()
+        }
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.35, dy: 0.39)).tap()
         XCTAssertTrue(app.buttons["console.route.draw"].exists)
         XCTAssertEqual(app.buttons["console.favorite"].value as? String, "未收藏", "adding a vertex must edit the restored track")
