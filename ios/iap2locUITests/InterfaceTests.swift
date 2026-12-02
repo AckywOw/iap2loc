@@ -392,6 +392,7 @@ final class InterfaceTests: XCTestCase {
         }, object: nil)
         XCTAssertEqual(XCTWaiter.wait(for: [menuReady], timeout: 5), .completed)
         satellite.tap()
+        XCTAssertEqual(app.buttons["console.mapStyle"].value as? String, "卫星")
         XCTAssertTrue(mapElement().exists)
         capture("40-map-satellite")
         app.buttons["console.mapStyle"].tap()

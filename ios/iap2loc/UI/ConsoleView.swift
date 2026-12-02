@@ -14,6 +14,7 @@ struct ConsoleView: View {
     @State private var showRoute = false
     @State private var showGPX = false
     @State private var mapStyle: ConsoleMapStyle = .standard
+    @State private var showMapStyles = false
     @State private var showFavoritePrompt = false
     @State private var favoriteName = ""
     @State private var panelExpanded = false
@@ -82,6 +83,12 @@ struct ConsoleView: View {
             case let .failure(error): model.showToast(error.localizedDescription)
             }
         }
+        .confirmationDialog("地图样式", isPresented: $showMapStyles, titleVisibility: .visible) {
+            ForEach(ConsoleMapStyle.allCases) { style in
+                Button(style.title) { mapStyle = style }
+            }
+            Button("取消", role: .cancel) {}
+        }
         .alert("收藏当前坐标", isPresented: $showFavoritePrompt) {
             TextField("名称", text: $favoriteName)
             Button("取消", role: .cancel) {}
@@ -136,7 +143,7 @@ struct ConsoleView: View {
             onMapLocationChange: { model.recordMapLocation($0) },
             cameraCenter: model.mapCameraCenter,
             recenterToken: model.mapRecenterToken,
-            allowsSelection: !(showSearch || showConnection || showConfig || showRoute || showGPX || showFavoritePrompt),
+            allowsSelection: !(showSearch || showConnection || showConfig || showRoute || showGPX || showMapStyles || showFavoritePrompt),
             selectionBounds: mapViewport,
             excludedRegions: mapChromeRegions,
             onCloseRoute: { model.closeRoute() },
@@ -300,19 +307,8 @@ struct ConsoleView: View {
         GlassGroup {
           VStack(alignment: .trailing, spacing: 10) {
             HStack(spacing: 10) {
-            Menu {
-                ForEach(ConsoleMapStyle.allCases) { style in
-                    Button { mapStyle = style } label: {
-                        if mapStyle == style { Label(style.title, systemImage: "checkmark") }
-                        else { Text(style.title) }
-                    }
-                }
-            } label: {
-                Image(systemName: "map").font(.system(size: 17, weight: .semibold))
-                    .foregroundStyle(AppTheme.text).frame(width: 44, height: 44)
-                    .liquidGlass(in: Circle(), interactive: true)
-            }
-            .accessibilityLabel("地图样式").accessibilityIdentifier("console.mapStyle")
+            circleButton("map", label: "地图样式", identifier: "console.mapStyle") { showMapStyles = true }
+                .accessibilityValue(mapStyle.title)
             Button {
                 model.recenterOnTarget()
             } label: {
