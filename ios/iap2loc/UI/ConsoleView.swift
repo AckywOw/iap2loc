@@ -35,16 +35,6 @@ struct ConsoleView: View {
                 if verticalSizeClass == .compact {
                     HStack(alignment: .top, spacing: 16) {
                         VStack(spacing: 10) {
-            Menu {
-                Picker("地图样式", selection: $mapStyle) {
-                    ForEach(ConsoleMapStyle.allCases) { style in Text(style.title).tag(style) }
-                }
-            } label: {
-                Image(systemName: "map").font(.system(size: 17, weight: .semibold))
-                    .foregroundStyle(AppTheme.text).frame(width: 44, height: 44)
-                    .liquidGlass(in: Circle(), interactive: true)
-            }
-            .accessibilityLabel("地图样式").accessibilityIdentifier("console.mapStyle")
                             header
                             Spacer(minLength: 0)
                             HStack(alignment: .bottom) { mapLegend; Spacer(minLength: 8); mapButtons }
@@ -309,6 +299,16 @@ struct ConsoleView: View {
     private var mapButtons: some View {
         GlassGroup {
           VStack(spacing: 10) {
+            Menu {
+                Picker("地图样式", selection: $mapStyle) {
+                    ForEach(ConsoleMapStyle.allCases) { style in Text(style.title).tag(style) }
+                }
+            } label: {
+                Image(systemName: "map").font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(AppTheme.text).frame(width: 44, height: 44)
+                    .liquidGlass(in: Circle(), interactive: true)
+            }
+            .accessibilityLabel("地图样式").accessibilityIdentifier("console.mapStyle")
             Button {
                 model.recenterOnTarget()
             } label: {

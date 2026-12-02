@@ -134,7 +134,12 @@ struct MapPicker: UIViewRepresentable {
             }
             var hitView = touch.view
             while let view = hitView {
-                if let annotation = view as? MKAnnotationView { return annotation.annotation is TargetAnnotation }
+                // A user-location view can include a large accuracy area. Only its dot is
+                // excluded below; the surrounding map must remain available for point picking.
+                if let annotation = view as? MKAnnotationView, annotation.annotation is TargetAnnotation {
+                    guard let window = mapView?.window else { return false }
+                    return canSelect(at: touch.location(in: window))
+                }
                 hitView = view.superview
             }
             if let mapView, let view = mapView.view(for: mapView.userLocation), !view.isHidden {

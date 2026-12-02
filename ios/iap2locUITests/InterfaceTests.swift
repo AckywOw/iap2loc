@@ -91,7 +91,7 @@ final class InterfaceTests: XCTestCase {
                     : -min(80, max(20, frame.maxY - viewport.maxY + 12))
                 let start = app.coordinate(withNormalizedOffset: .zero)
                     // Keep the vertical drag off sliders and trailing native switches.
-                    .withOffset(CGVector(dx: viewport.minX + 8, dy: viewport.midY))
+                    .withOffset(CGVector(dx: viewport.minX + 3, dy: viewport.midY))
                 let distance = min(abs(delta), max(20, viewport.height / 2 - 8)) * (delta < 0 ? -1 : 1)
                 start.press(forDuration: 0.1,
                             thenDragTo: start.withOffset(CGVector(dx: 0, dy: distance)),
