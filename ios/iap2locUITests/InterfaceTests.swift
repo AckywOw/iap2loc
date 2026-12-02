@@ -392,7 +392,11 @@ final class InterfaceTests: XCTestCase {
         }, object: nil)
         XCTAssertEqual(XCTWaiter.wait(for: [menuReady], timeout: 5), .completed)
         satellite.tap()
-        XCTAssertEqual(app.buttons["console.mapStyle"].value as? String, "卫星")
+        let appliedStyle = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            (self.mapElement().value as? String)?.hasPrefix("卫星，") == true
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [appliedStyle], timeout: 5), .completed,
+                       "native map style: \(String(describing: mapElement().value))")
         XCTAssertTrue(mapElement().exists)
         capture("40-map-satellite")
         app.buttons["console.mapStyle"].tap()

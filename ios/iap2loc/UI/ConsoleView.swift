@@ -85,7 +85,10 @@ struct ConsoleView: View {
         }
         .confirmationDialog("地图样式", isPresented: $showMapStyles, titleVisibility: .visible) {
             ForEach(ConsoleMapStyle.allCases) { style in
-                Button(style.title) { mapStyle = style }
+                Button(style.title) {
+                    mapStyle = style
+                    model.showToast("已切换为\(style.title)地图")
+                }
             }
             Button("取消", role: .cancel) {}
         }
@@ -307,8 +310,7 @@ struct ConsoleView: View {
         GlassGroup {
           VStack(alignment: .trailing, spacing: 10) {
             HStack(spacing: 10) {
-            circleButton("map", label: "地图样式", identifier: "console.mapStyle") { showMapStyles = true }
-                .accessibilityValue(mapStyle.title)
+            circleButton("map", label: "地图样式：\(mapStyle.title)", identifier: "console.mapStyle") { showMapStyles = true }
             Button {
                 model.recenterOnTarget()
             } label: {

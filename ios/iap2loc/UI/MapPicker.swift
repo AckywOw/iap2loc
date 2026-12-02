@@ -225,17 +225,25 @@ struct MapPicker: UIViewRepresentable {
             } else if !visible && !pins.isEmpty {
                 mapView.removeAnnotations(pins)
             }
-            // MapKit 的无障碍树使用虚拟地图元素，不保证公开原生标记视图的标识。
-            // 在地图本身提供当前可视状态，供旁白读取。
+            updateMapAccessibility(on: mapView)
+        }
+
+        /// VoiceOver reports the configuration actually applied to the native map.
+        private func updateMapAccessibility(on mapView: MKMapView) {
             let description: String
             if !drawnShowsTarget {
                 description = "未选择目标"
             } else if drawnMode == .point, let radius = drawnOffsetRadius {
-                description = "\(visible ? "目标标记" : "随机偏移范围")，偏移半径 \(String(format: "%.1f", radius)) 米"
+                description = "\(mapView.annotations.contains { $0 is TargetAnnotation } ? "目标标记" : "随机偏移范围")，偏移半径 \(String(format: "%.1f", radius)) 米"
             } else {
                 description = drawnMode == .path ? "路径起点" : "目标标记"
             }
-            if mapView.accessibilityValue != description { mapView.accessibilityValue = description }
+            let style: String
+            if mapView.preferredConfiguration is MKHybridMapConfiguration { style = "混合" }
+            else if mapView.preferredConfiguration is MKImageryMapConfiguration { style = "卫星" }
+            else { style = "标准" }
+            let value = "\(style)，\(description)"
+            if mapView.accessibilityValue != value { mapView.accessibilityValue = value }
         }
 
         /// 以米为单位的真实地理范围，随地图缩放；半径为零时不绘制虚假的最小圈。
@@ -263,6 +271,7 @@ struct MapPicker: UIViewRepresentable {
             let fix = mapView.userLocation.location.flatMap { ReportedLocation($0) }
             mapView.view(for: mapView.userLocation)?.isHidden = !mapView.showsUserLocation || fix?.isVisible(at: Date()) != true
             updateOverlap(on: mapView)
+            updateMapAccessibility(on: mapView)
         }
 
         func mapView(_ mapView: MKMapView, didUpdate userLocation: MKUserLocation) {
