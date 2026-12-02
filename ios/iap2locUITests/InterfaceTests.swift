@@ -252,10 +252,11 @@ final class InterfaceTests: XCTestCase {
     func testQuickParametersStayInSyncWithFullForm() {
         launch()
         selectCoordinate()
+        expandPanel()
+        XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "console.metric.accuracy").firstMatch.exists)
         let altitude = app.descendants(matching: .any).matching(identifier: "console.quick.altitude").firstMatch
         revealPanelAction(altitude)
         XCTAssertGreaterThanOrEqual(altitude.buttons.count, 2)
-        XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "console.metric.accuracy").firstMatch.exists)
         XCTAssertFalse(app.staticTexts["纬度"].exists)
         app.buttons["console.quick.altitude.increase"].tap()
         let config = app.buttons["console.config"]
@@ -339,7 +340,17 @@ final class InterfaceTests: XCTestCase {
         for title in ["随机高度", "随机精度"] {
             let toggle = app.switches[title]
             reveal(toggle)
-            toggle.tap()
+            func current() -> String? {
+                let native = toggle.switches.firstMatch
+                return (native.exists ? native.value : toggle.value) as? String
+            }
+            for _ in 0..<2 {
+                if current() == "1" { break }
+                let frame = toggle.frame
+                app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: frame.maxX - 25, dy: frame.midY)).tap()
+                _ = XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in current() == "1" }, object: nil)], timeout: 2)
+            }
+            XCTAssertEqual(current(), "1")
         }
         for (id, value) in [("高度最小", "6"), ("精度最大", "11")] {
             let field = app.textFields["config.field.\(id)"]
@@ -694,7 +705,7 @@ final class InterfaceTests: XCTestCase {
         XCTAssertTrue(path.waitForExistence(timeout: 5))
         revealPanelAction(path)
         path.tap()
-        XCTAssertTrue(app.buttons["console.route"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["console.route.undo"].waitForExistence(timeout: 5))
         capture("05-path-mode")
 
         revealPanelAction(app.buttons["console.route"])
@@ -870,7 +881,8 @@ final class InterfaceTests: XCTestCase {
         XCTAssertTrue(toggle.isHittable)
         XCTAssertFalse(app.buttons["console.quick.altitude.increase"].exists)
         XCTAssertFalse(app.buttons["console.config"].exists)
-        toggle.tap()
+        let switchFrame = toggle.frame
+        app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: switchFrame.maxX - 25, dy: switchFrame.midY)).tap()
         let slider = app.sliders["console.quick.jitter"]
         XCTAssertTrue(slider.waitForExistence(timeout: 5))
         XCTAssertLessThan(panel.frame.minY, closedTop)

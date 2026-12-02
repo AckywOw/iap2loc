@@ -81,6 +81,7 @@ struct ControlPanel: View {
         } else {
             VStack(spacing: 12) {
                 VStack(spacing: 8) { targetRow; primaryAction; modePicker }
+                    .fixedSize(horizontal: false, vertical: true)
                     .background(GeometryReader { geometry in
                         Color.clear.preference(key: PanelMeasurements.self, value: [.summary: geometry.size.height])
                     })
@@ -361,10 +362,11 @@ struct ControlPanel: View {
             LocationQuickControls(model: model, previousRadius: $previousRadius, offsetEnabled: $offsetEnabled,
                                   showsOffset: true, showsParameters: false)
         }
+        .fixedSize(horizontal: false, vertical: true)
         .background(GeometryReader { geometry in
             Color.clear.preference(key: PanelMeasurements.self, value: [.overview: geometry.size.height])
         })
-        .accessibilityIdentifier("console.point.overview")
+        .accessibilityElement(children: .contain).accessibilityIdentifier("console.point.overview")
     }
 
     private var pointDetails: some View {
@@ -385,10 +387,11 @@ struct ControlPanel: View {
             PathProgressControls(model: model)
             Divider().overlay(AppTheme.separator)
         }
+        .fixedSize(horizontal: false, vertical: true)
         .background(GeometryReader { geometry in
             Color.clear.preference(key: PanelMeasurements.self, value: [.overview: geometry.size.height])
         })
-        .accessibilityIdentifier("console.path.overview")
+        .accessibilityElement(children: .contain).accessibilityIdentifier("console.path.overview")
     }
 
     private var pathDetails: some View {

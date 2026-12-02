@@ -28,6 +28,6 @@ struct MapStyleOptions: View {
         }
         .padding(.vertical, 9)
         .liquidGlass(in: RoundedRectangle(cornerRadius: 24, style: .continuous))
-        .accessibilityIdentifier("console.mapStyle.options")
+        .accessibilityElement(children: .contain).accessibilityIdentifier("console.mapStyle.options")
     }
 }
