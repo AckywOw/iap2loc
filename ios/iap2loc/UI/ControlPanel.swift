@@ -60,7 +60,7 @@ struct ControlPanel: View {
                     })
                 if showsDetails {
                     ScrollView(showsIndicators: false) {
-                        details.padding(.horizontal, 8).padding(.bottom, 4)
+                        details.padding(.horizontal, 8).padding(.bottom, 24)
                     }
                     .padding(.horizontal, -8)
                     .accessibilityIdentifier("console.panel.details")

@@ -298,10 +298,14 @@ struct ConsoleView: View {
 
     private var mapButtons: some View {
         GlassGroup {
-          VStack(spacing: 10) {
+          VStack(alignment: .trailing, spacing: 10) {
+            HStack(spacing: 10) {
             Menu {
-                Picker("地图样式", selection: $mapStyle) {
-                    ForEach(ConsoleMapStyle.allCases) { style in Text(style.title).tag(style) }
+                ForEach(ConsoleMapStyle.allCases) { style in
+                    Button { mapStyle = style } label: {
+                        if mapStyle == style { Label(style.title, systemImage: "checkmark") }
+                        else { Text(style.title) }
+                    }
                 }
             } label: {
                 Image(systemName: "map").font(.system(size: 17, weight: .semibold))
@@ -322,6 +326,7 @@ struct ConsoleView: View {
             .buttonStyle(.plain)
             .accessibilityLabel("回到目标位置")
             .accessibilityIdentifier("console.recenter")
+            }
 
             Image(systemName: "location.fill")
                 .font(.system(size: 16, weight: .semibold))

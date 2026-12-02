@@ -384,8 +384,14 @@ final class InterfaceTests: XCTestCase {
         XCTAssertFalse(app.buttons["console.logs"].exists)
         XCTAssertFalse(app.buttons["console.settings"].exists)
         app.buttons["console.mapStyle"].tap()
-        XCTAssertTrue(app.buttons["卫星"].waitForExistence(timeout: 5))
-        app.buttons["卫星"].tap()
+        let satellite = app.buttons["卫星"]
+        XCTAssertTrue(satellite.waitForExistence(timeout: 5))
+        let menuReady = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            let frame = satellite.frame
+            return !frame.isEmpty && !frame.isInfinite && satellite.isHittable
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [menuReady], timeout: 5), .completed)
+        satellite.tap()
         XCTAssertTrue(mapElement().exists)
         capture("40-map-satellite")
         app.buttons["console.mapStyle"].tap()
