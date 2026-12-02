@@ -283,17 +283,19 @@ final class InterfaceTests: XCTestCase {
         let toggle = app.switches[id]
         revealPanelAction(toggle)
         func state() -> String? {
-            let native = toggle.switches.firstMatch
+            let native = toggle.children(matching: .switch).firstMatch
             return (native.exists ? native.value : toggle.value) as? String
         }
         let desired = enabled ? "1" : "0"
         for _ in 0..<2 {
             if state() == desired { return }
-            // Child UISwitch coordinates can be relative to an unclipped SwiftUI host.
-            // Use the already-visible labelled row's screen frame instead.
-            let frame = toggle.frame
-            app.coordinate(withNormalizedOffset: .zero)
-                .withOffset(CGVector(dx: frame.maxX - 25, dy: frame.midY)).tap()
+            let native = toggle.children(matching: .switch).firstMatch
+            let frame = native.exists ? native.frame : toggle.frame
+            let from = app.coordinate(withNormalizedOffset: .zero)
+                .withOffset(CGVector(dx: frame.minX + frame.width * (enabled ? 0.2 : 0.8), dy: frame.midY))
+            let to = app.coordinate(withNormalizedOffset: .zero)
+                .withOffset(CGVector(dx: frame.minX + frame.width * (enabled ? 0.8 : 0.2), dy: frame.midY))
+            from.press(forDuration: 0.1, thenDragTo: to)
             let changed = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
                 state() == desired
             }, object: nil)
