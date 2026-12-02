@@ -452,8 +452,14 @@ final class InterfaceTests: XCTestCase {
             driving.tap()
         }
         XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: speedApplied, object: nil)], timeout: 5), .completed)
-        mode.buttons["自定义"].tap()
+        let custom = mode.buttons["自定义"]
+        custom.tap()
         let speed = app.sliders["console.path.speed"]
+        if !speed.waitForExistence(timeout: 3) {
+            revealPanelAction(mode)
+            custom.tap()
+        }
+        XCTAssertTrue(speed.waitForExistence(timeout: 5), "custom mode must be applied before scrolling to its slider")
         revealPanelAction(speed)
         XCTAssertTrue(speed.exists)
         setQuickSwitch("console.path.jitter.toggle", enabled: true)
