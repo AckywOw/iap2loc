@@ -44,12 +44,10 @@ struct ControlPanel: View {
 
     var body: some View {
         panelContent
+            .contentShape(shape)
             .liquidGlass(in: shape).floatingShadow()
             .accessibilityElement(children: .contain).accessibilityIdentifier("console.panel")
             .overlay(alignment: .top) { handle }
-            .simultaneousGesture(DragGesture(minimumDistance: 18).onEnded { value in
-                if size == .half && value.translation.height < -35 && abs(value.translation.height) > abs(value.translation.width) { setSize(.full) }
-            })
             .onPreferenceChange(PanelMeasurements.self) { measurements in
                 if let value = measurements[.summary], value > 0 { collapsedHeight = value + 40 }
                 if let value = measurements[.details], value > 0 { detailsHeight = value }
@@ -350,7 +348,15 @@ struct ControlPanel: View {
     }
 
     @ViewBuilder private var halfOverview: some View {
-        if model.draft.mode == .point { pointOverview } else { pathOverview }
+        Group {
+            if model.draft.mode == .point { pointOverview } else { pathOverview }
+        }
+        .contentShape(Rectangle())
+        .simultaneousGesture(DragGesture(minimumDistance: 18).onEnded { value in
+            if size == .half && value.translation.height < -35 && abs(value.translation.height) > abs(value.translation.width) {
+                setSize(.full)
+            }
+        })
     }
 
     private var pointOverview: some View {

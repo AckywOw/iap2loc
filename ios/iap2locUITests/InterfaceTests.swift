@@ -341,15 +341,18 @@ final class InterfaceTests: XCTestCase {
             let toggle = app.switches[title]
             reveal(toggle)
             func current() -> String? {
-                let native = toggle.switches.firstMatch
-                return (native.exists ? native.value : toggle.value) as? String
+                toggle.value as? String
             }
-            for _ in 0..<2 {
+            for attempt in 0..<2 {
                 if current() == "1" { break }
-                let frame = toggle.frame
-                app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: frame.maxX - 25, dy: frame.midY)).tap()
+                if attempt == 0 { toggle.tap() }
+                else {
+                    let frame = toggle.frame
+                    app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: frame.maxX - 50, dy: frame.midY)).tap()
+                }
                 _ = XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in current() == "1" }, object: nil)], timeout: 2)
             }
+            if current() != "1" { print(toggle.debugDescription); capture("form-random-toggle-failed") }
             XCTAssertEqual(current(), "1")
         }
         for (id, value) in [("高度最小", 5.0), ("高度最大", 20.0), ("精度最小", 3.0), ("精度最大", 12.0)] {
