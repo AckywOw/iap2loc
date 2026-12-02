@@ -87,7 +87,7 @@ jobs:
   tests:
     name: Test ${{ matrix.device }}
     needs: vectors
-    # Split native ARM queues; macOS 26 carries the glass runtime, macOS 15 the legacy SE.
+    # macOS 15 ARM provides both runtimes; avoid the repeatedly unavailable macOS 26 queue.
     runs-on: ${{ matrix.runner }}
     # Glass tests can finish near 25 minutes on a cold runner; allow result upload
     # and simulator cleanup to complete without cancelling an otherwise green run.
@@ -97,7 +97,7 @@ jobs:
       matrix:
         include:
           - device: glass
-            runner: macos-26
+            runner: macos-15
           - device: compact
             runner: macos-15
     env:
