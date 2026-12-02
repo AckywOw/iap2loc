@@ -98,9 +98,7 @@ struct TargetConfigSheet: View {
                             invalidCoordinates = true
                             return
                         }
-                        model.draft = draft
-                        model.applyDraft()
-                        model.targetSelected = true
+                        model.applyParameterDraft(draft)
                         dismiss()
                     }
                     .accessibilityIdentifier("config.apply")

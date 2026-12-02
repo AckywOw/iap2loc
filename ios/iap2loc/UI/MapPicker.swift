@@ -22,6 +22,7 @@ struct MapPicker: UIViewRepresentable {
     var route: [CLLocationCoordinate2D]
     var mode: TargetMode
     var style: ConsoleMapStyle = .standard
+    var drawing = false
     /// False after the user clears the target: keep the camera, hide the pin.
     var showsTarget = true
     var showsSystemLocation = false
@@ -35,7 +36,8 @@ struct MapPicker: UIViewRepresentable {
     var allowsSelection = true
     var selectionBounds: CGRect?
     var excludedRegions: [CGRect] = []
-    var onCloseRoute: (() -> Void)? = nil
+    var onCloseRoute: (() -> Bool)? = nil
+    var onDrawRoute: (([CLLocationCoordinate2D]) -> Void)? = nil
     var onTap: (CLLocationCoordinate2D) -> Void
     var onLongPress: (CLLocationCoordinate2D) -> Void
 
@@ -59,11 +61,20 @@ struct MapPicker: UIViewRepresentable {
         tap.delegate = context.coordinator
         tap.cancelsTouchesInView = false
         map.addGestureRecognizer(tap)
+        context.coordinator.tapRecognizer = tap
 
         let press = UILongPressGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.handleLongPress(_:)))
         press.minimumPressDuration = 0.5
         press.delegate = context.coordinator
         map.addGestureRecognizer(press)
+        context.coordinator.pressRecognizer = press
+        let draw = UIPanGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.handleDrawing(_:)))
+        draw.minimumNumberOfTouches = 1
+        draw.maximumNumberOfTouches = 1
+        draw.delegate = context.coordinator
+        draw.isEnabled = false
+        map.addGestureRecognizer(draw)
+        context.coordinator.drawRecognizer = draw
 
         context.coordinator.mapView = map
         context.coordinator.lastRecenterToken = recenterToken
@@ -78,7 +89,7 @@ struct MapPicker: UIViewRepresentable {
             mapView.preferredConfiguration = style.configuration
             context.coordinator.drawnStyle = style
         }
-        mapView.isUserInteractionEnabled = allowsSelection
+        context.coordinator.updateInteraction(on: mapView)
         mapView.showsUserLocation = showsSystemLocation
 
         if context.coordinator.lastRecenterToken != recenterToken {
@@ -103,6 +114,12 @@ struct MapPicker: UIViewRepresentable {
         private var drawnShowsTarget = true
         private var drawnOffsetRadius: Double?
         private var observationPending = false
+        weak var tapRecognizer: UITapGestureRecognizer?
+        weak var pressRecognizer: UILongPressGestureRecognizer?
+        weak var drawRecognizer: UIPanGestureRecognizer?
+        private var stroke: [CLLocationCoordinate2D] = []
+        private var lastStrokePoint: CGPoint?
+        private var strokeOverlay: MKPolyline?
 
         init(_ parent: MapPicker) {
             self.parent = parent
@@ -118,12 +135,16 @@ struct MapPicker: UIViewRepresentable {
             }
         }
 
-        private func canSelect(at point: CGPoint) -> Bool {
+        func canSelect(at point: CGPoint) -> Bool {
             parent.allowsSelection && (parent.selectionBounds?.contains(point) ?? false) &&
                 !parent.excludedRegions.contains { $0.contains(point) }
         }
 
         func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+            if gestureRecognizer === drawRecognizer {
+                guard let window = mapView?.window else { return false }
+                return canSelect(at: touch.location(in: window))
+            }
             if let mapView, parent.mode == .path, parent.route.count >= 3 {
                 let start = mapView.convert(parent.target, toPointTo: mapView)
                 let touchPoint = touch.location(in: mapView)
@@ -151,13 +172,75 @@ struct MapPicker: UIViewRepresentable {
             return canSelect(at: touch.location(in: window))
         }
 
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
+                               shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
+            guard gestureRecognizer === tapRecognizer || other === tapRecognizer else { return false }
+            let native = gestureRecognizer === tapRecognizer ? other : gestureRecognizer
+            return (native as? UITapGestureRecognizer)?.numberOfTapsRequired == 1
+        }
+
+        /// Keep MapKit alive during modal/mode changes; only our editing gestures are gated.
+        func updateInteraction(on mapView: MKMapView) {
+            mapView.isUserInteractionEnabled = true
+            let drawing = parent.drawing && parent.mode == .path
+            tapRecognizer?.isEnabled = parent.allowsSelection && !drawing
+            pressRecognizer?.isEnabled = parent.allowsSelection && !drawing && parent.mode == .path
+            drawRecognizer?.isEnabled = parent.allowsSelection && drawing
+            mapView.isScrollEnabled = !drawing
+            mapView.isZoomEnabled = !drawing
+            if !drawing { clearStroke(on: mapView) }
+        }
+
+        @objc func handleDrawing(_ recognizer: UIPanGestureRecognizer) {
+            guard let mapView, let window = mapView.window else { return }
+            switch recognizer.state {
+            case .began:
+                guard canSelect(at: recognizer.location(in: window)) else { return }
+                clearStroke(on: mapView)
+                appendStroke(at: recognizer.location(in: mapView), on: mapView, force: true)
+            case .changed:
+                guard !stroke.isEmpty, canSelect(at: recognizer.location(in: window)) else { return }
+                appendStroke(at: recognizer.location(in: mapView), on: mapView, force: false)
+            case .ended:
+                if !stroke.isEmpty, canSelect(at: recognizer.location(in: window)) {
+                    appendStroke(at: recognizer.location(in: mapView), on: mapView, force: true)
+                }
+                let points = stroke
+                clearStroke(on: mapView)
+                if points.count >= 2 { parent.onDrawRoute?(points) }
+            case .cancelled, .failed: clearStroke(on: mapView)
+            default: break
+            }
+        }
+
+        private func appendStroke(at point: CGPoint, on mapView: MKMapView, force: Bool) {
+            guard stroke.count + parent.route.count < LocationTarget.maxRoutePoints else { return }
+            if let last = lastStrokePoint, !force && hypot(last.x - point.x, last.y - point.y) < 4 { return }
+            let coordinate = mapView.convert(point, toCoordinateFrom: mapView)
+            guard CLLocationCoordinate2DIsValid(coordinate) else { return }
+            stroke.append(coordinate)
+            lastStrokePoint = point
+            if let strokeOverlay { mapView.removeOverlay(strokeOverlay) }
+            let points = parent.route + stroke
+            let line = MKPolyline(coordinates: points, count: points.count)
+            strokeOverlay = line
+            mapView.addOverlay(line)
+        }
+
+        private func clearStroke(on mapView: MKMapView) {
+            if let strokeOverlay { mapView.removeOverlay(strokeOverlay) }
+            strokeOverlay = nil
+            stroke = []
+            lastStrokePoint = nil
+        }
+
         @objc func handleTap(_ recognizer: UITapGestureRecognizer) {
             guard let mapView, let window = mapView.window, recognizer.state == .ended,
                   canSelect(at: recognizer.location(in: window)) else { return }
             let point = recognizer.location(in: mapView)
             if parent.mode == .path, parent.route.count >= 3 {
                 let start = mapView.convert(parent.target, toPointTo: mapView)
-                if hypot(point.x - start.x, point.y - start.y) <= 18 { parent.onCloseRoute?(); return }
+                if hypot(point.x - start.x, point.y - start.y) <= 18, parent.onCloseRoute?() == true { return }
             }
             parent.onTap(mapView.convert(point, toCoordinateFrom: mapView))
         }
@@ -236,7 +319,7 @@ struct MapPicker: UIViewRepresentable {
             } else if drawnMode == .point, let radius = drawnOffsetRadius {
                 description = "\(mapView.annotations.contains { $0 is TargetAnnotation } ? "目标标记" : "随机偏移范围")，偏移半径 \(String(format: "%.1f", radius)) 米"
             } else {
-                description = drawnMode == .path ? "路径起点" : "目标标记"
+                description = drawnMode == .path ? "路径，\(drawnRoute.count) 个路径点" : "目标标记"
             }
             let style: String
             if mapView.preferredConfiguration is MKHybridMapConfiguration { style = "混合" }

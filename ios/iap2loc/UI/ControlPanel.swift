@@ -171,9 +171,10 @@ struct ControlPanel: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel(model.currentFavorite == nil ? "收藏当前坐标" : "已收藏，再点一次取消收藏")
+                .accessibilityLabel(model.currentFavorite == nil ? (model.draft.mode == .path ? "收藏整条轨迹" : "收藏当前坐标") : "已收藏，再点一次取消收藏")
                 .accessibilityValue(model.currentFavorite == nil ? "未收藏" : "已收藏")
                 .accessibilityIdentifier("console.favorite")
+                .buttonHint(model.currentFavorite == nil ? (model.draft.mode == .path ? "收藏整条轨迹" : "收藏当前坐标") : "再点一次取消收藏") { model.showToast($0) }
 
                 Button(action: onClear) {
                     Image(systemName: "xmark.circle.fill")
@@ -185,6 +186,7 @@ struct ControlPanel: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel("清除目标位置")
                 .accessibilityIdentifier("console.target.clear")
+                .buttonHint("清除当前目标") { model.showToast($0) }
             }
         }
     }
@@ -240,6 +242,7 @@ struct ControlPanel: View {
             }
             .locationActionStyle(destructive: true)
             .accessibilityIdentifier("console.stop")
+            .buttonHint("停止定位") { model.showToast($0) }
 
         case .idle, .failed:
             Button {
@@ -257,6 +260,7 @@ struct ControlPanel: View {
             .locationActionStyle()
             .disabled(!model.targetSelected || (model.draft.mode == .path && model.route.count < 2))
             .accessibilityIdentifier("console.start")
+            .buttonHint("启动定位，路径在系统采信后开始前进") { model.showToast($0) }
         }
     }
 
@@ -276,20 +280,23 @@ struct ControlPanel: View {
                 }
                 .buttonStyle(QuietActionStyle())
                 .accessibilityIdentifier("console.config")
+                .buttonHint("编辑完整定位参数") { model.showToast($0) }
 
                 if model.draft.mode == .path {
                     Button(action: onImportGPX) { Label("导入 GPX", systemImage: "square.and.arrow.down") }
                         .buttonStyle(QuietActionStyle())
                         .accessibilityIdentifier("console.gpx")
+                        .buttonHint("导入 GPX 路径文件") { model.showToast($0) }
                     Button(action: onRoute) {
                         Label("编辑路径", systemImage: "point.topleft.down.curvedto.point.bottomright.up")
                     }
                     .buttonStyle(QuietActionStyle())
                     .accessibilityIdentifier("console.route")
+                    .buttonHint("查看和编辑路径点") { model.showToast($0) }
                 }
             }
             if typeSize.isAccessibilitySize && model.targetSelected {
-                Button(action: onFavorite) { Label(model.currentFavorite == nil ? "收藏当前坐标" : "已收藏", systemImage: model.currentFavorite == nil ? "heart" : "heart.fill") }
+                Button(action: onFavorite) { Label(model.currentFavorite == nil ? (model.draft.mode == .path ? "收藏整条轨迹" : "收藏当前坐标") : "已收藏", systemImage: model.currentFavorite == nil ? "heart" : "heart.fill") }
                     .frame(maxWidth: .infinity, minHeight: 44)
                     .accessibilityIdentifier("console.favorite")
             }
@@ -320,12 +327,6 @@ struct ControlPanel: View {
                 metric("总长", model.target.routeLengthMeters.distanceText)
                 metric("已走", model.target.pathTravelledMeters.distanceText)
             }
-            Text(model.target.pathTimed
-                 ? "按 GPX 时间戳回放"
-                 : String(format: "设定速度 %.1f km/h%@", model.target.pathSpeedMps * 3.6, model.target.pathLoop ? " · 循环" : ""))
-                .font(.caption)
-                .foregroundStyle(AppTheme.secondary)
-                .frame(maxWidth: .infinity, alignment: .leading)
             PathQuickControls(model: model, previousRadius: $previousRadius, offsetEnabled: $offsetEnabled)
         }
     }

@@ -17,6 +17,15 @@ enum TargetMode: String {
     case path
 }
 
+enum PathSpeedProfile: String, CaseIterable, Identifiable {
+    case walking, driving, custom
+    var id: Self { self }
+    var title: String { switch self { case .walking: return "行走"; case .driving: return "驾车"; case .custom: return "自定义" } }
+    var range: ClosedRange<Double> {
+        switch self { case .walking: return 0...20; case .driving: return 5...200; case .custom: return 0...500 }
+    }
+}
+
 /// Partial update coming from the UI; every field is optional.
 struct TargetUpdate {
     var mode: TargetMode?
@@ -173,7 +182,7 @@ final class LocationTarget {
         }
 
         if let speed = update.pathSpeedMps {
-            let next = min(50, max(0.1, speed))
+            let next = min(500.0 / 3.6, max(0, speed))
             if abs(next - pathSpeedMps) > 1e-9 {
                 rebasePath()
                 pathSpeedMps = next

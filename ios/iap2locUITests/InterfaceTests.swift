@@ -390,7 +390,20 @@ final class InterfaceTests: XCTestCase {
         XCTAssertLessThan(app.buttons["console.search"].frame.midY, app.buttons["console.status"].frame.midY)
         XCTAssertFalse(app.buttons["console.logs"].exists)
         XCTAssertFalse(app.buttons["console.settings"].exists)
-        app.buttons["console.mapStyle"].tap()
+        let styleButton = app.buttons["console.mapStyle"]
+        let recenter = app.buttons["console.recenter"]
+        let device = app.buttons["console.device"]
+        if app.windows.firstMatch.frame.height < 750 {
+            XCTAssertEqual(styleButton.frame.midY, recenter.frame.midY, accuracy: 2)
+            XCTAssertEqual(recenter.frame.midY, device.frame.midY, accuracy: 2)
+        } else {
+            XCTAssertLessThan(styleButton.frame.maxY, recenter.frame.minY)
+            XCTAssertLessThan(recenter.frame.maxY, device.frame.minY)
+        }
+        styleButton.tap()
+        let options = app.descendants(matching: .any).matching(identifier: "console.mapStyle.options").firstMatch
+        XCTAssertTrue(options.waitForExistence(timeout: 5))
+        XCTAssertLessThan(options.frame.width, app.windows.firstMatch.frame.width * 0.85)
         let satellite = app.buttons["卫星"]
         XCTAssertTrue(satellite.waitForExistence(timeout: 5))
         let menuReady = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
@@ -469,13 +482,97 @@ final class InterfaceTests: XCTestCase {
         XCTAssertTrue(speed.waitForExistence(timeout: 5), "custom mode must be applied before scrolling to its slider")
         revealPanelAction(speed)
         XCTAssertTrue(speed.exists)
+        XCTAssertFalse(app.staticTexts["速度模式"].exists)
         setQuickSwitch("console.path.jitter.toggle", enabled: true)
         XCTAssertTrue(app.sliders["console.path.jitter"].waitForExistence(timeout: 5))
         capture("42-path-speed-jitter")
         app.buttons["console.route.clear"].tap()
         XCTAssertEqual(app.staticTexts["console.target.title"].label, "未选择位置")
-        XCTAssertFalse(app.buttons["console.route.undo"].isEnabled)
+        XCTAssertTrue(app.buttons["console.route.undo"].isEnabled)
         XCTAssertFalse(app.buttons["console.start"].isEnabled)
+    }
+
+    func testDrawingFavoritesAndModeRoundTrip() {
+        launch()
+        expandPanel()
+        let path = app.segmentedControls.buttons["路径"]
+        revealPanelAction(path)
+        path.tap()
+        XCTAssertTrue(app.buttons["console.route.draw"].waitForExistence(timeout: 5))
+        app.buttons["console.route.draw"].tap()
+        let origin = app.coordinate(withNormalizedOffset: CGVector(dx: 0.30, dy: 0.34))
+        let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.62, dy: 0.42))
+        origin.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.1)
+        let drawn = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            self.app.staticTexts["console.target.title"].label == "手绘路径"
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [drawn], timeout: 5), .completed)
+        app.buttons["console.route.draw"].tap()
+        app.buttons["console.route.clear"].press(forDuration: 0.8)
+        XCTAssertEqual(app.staticTexts["console.target.title"].label, "手绘路径", "holding an icon must show help without clearing")
+        app.buttons["console.favorite"].tap()
+        let alert = app.alerts.firstMatch
+        XCTAssertTrue(alert.waitForExistence(timeout: 5))
+        let name = "轨迹-" + String(UUID().uuidString.prefix(6))
+        alert.textFields.firstMatch.tap()
+        alert.textFields.firstMatch.typeText(name)
+        alert.buttons["保存"].tap()
+        let saved = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            (self.app.buttons["console.favorite"].value as? String) == "已收藏"
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [saved], timeout: 5), .completed)
+        app.buttons["console.route.clear"].tap()
+        app.buttons["console.search"].tap()
+        let favorite = app.buttons.containing(.staticText, identifier: name).firstMatch
+        reveal(favorite)
+        favorite.tap()
+        XCTAssertTrue(app.staticTexts[name].waitForExistence(timeout: 5))
+        expandPanel()
+        let point = app.segmentedControls.buttons["单点"]
+        revealPanelAction(point)
+        point.tap()
+        let single = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            !self.app.buttons["console.route.draw"].exists
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [single], timeout: 5), .completed)
+        app.buttons["console.panel.toggle"].tap()
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.43, dy: 0.35)).tap()
+        XCTAssertEqual(app.staticTexts["console.target.title"].label, "已选择位置")
+        expandPanel()
+        revealPanelAction(path)
+        path.tap()
+        XCTAssertTrue(app.buttons["console.route.draw"].waitForExistence(timeout: 5))
+        app.buttons["console.panel.toggle"].tap()
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.35, dy: 0.39)).tap()
+        XCTAssertTrue(app.buttons["console.route.draw"].exists)
+        XCTAssertEqual(app.buttons["console.favorite"].value as? String, "未收藏", "adding a vertex must edit the restored track")
+        capture("44-drawing-favorites-mode-roundtrip")
+    }
+
+    func testUnselectedParametersAndSpeedRanges() {
+        launch()
+        expandPanel()
+        let altitude = app.buttons["console.quick.altitude.increase"]
+        revealPanelAction(altitude)
+        XCTAssertTrue(altitude.isEnabled)
+        altitude.tap()
+        XCTAssertFalse(app.buttons["console.start"].isEnabled)
+        let path = app.segmentedControls.buttons["路径"]
+        revealPanelAction(path)
+        path.tap()
+        XCTAssertTrue(app.buttons["console.route.clear"].waitForExistence(timeout: 5))
+        for id in ["console.route.clear", "console.route.undo", "console.route.fit", "console.route.draw"] {
+            XCTAssertTrue(app.buttons[id].isEnabled)
+        }
+        let profile = app.segmentedControls["console.path.speedMode"]
+        revealPanelAction(profile)
+        XCTAssertTrue(app.sliders["console.path.speed"].exists, "walking also has a speed slider")
+        profile.buttons["驾车"].tap()
+        XCTAssertTrue(app.staticTexts["200 km/h"].waitForExistence(timeout: 5))
+        profile.buttons["自定义"].tap()
+        XCTAssertTrue(app.staticTexts["500 km/h"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["console.start"].isEnabled)
+        capture("45-unselected-speed-ranges")
     }
 
     func testConfigurationTransferEntries() {

@@ -13,6 +13,7 @@ struct ConsoleView: View {
     @State private var showConfig = false
     @State private var showRoute = false
     @State private var showGPX = false
+    @State private var drawing = false
     @State private var mapStyle: ConsoleMapStyle = .standard
     @State private var showMapStyles = false
     @State private var showFavoritePrompt = false
@@ -21,7 +22,7 @@ struct ConsoleView: View {
     // 前端开关独立于后端半径，允许开启状态下将半径调为 0。
     @State private var randomOffsetChoice: Bool?
     @State private var mapViewport: CGRect?
-    @State private var mapChromeRegions: [CGRect] = []
+    @State private var mapChromeRegions: [MapChromeRegion: CGRect] = [:]
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -38,7 +39,7 @@ struct ConsoleView: View {
                         VStack(spacing: 10) {
                             header
                             Spacer(minLength: 0)
-                            HStack(alignment: .bottom) { mapLegend; Spacer(minLength: 8); mapButtons }
+                            HStack { Spacer(minLength: 0); mapButtons(horizontal: geometry.size.height < 650) }
                         }
                         panel(maxHeight: geometry.size.height - 12)
                             .frame(width: min(360, geometry.size.width * 0.47))
@@ -49,8 +50,8 @@ struct ConsoleView: View {
                     VStack(spacing: typeSize.isAccessibilitySize ? 4 : 10) {
                         header
                         Spacer(minLength: 0)
-                        HStack(alignment: .bottom) { mapLegend; Spacer(minLength: 8); mapButtons }
-                        panel(maxHeight: max(220, min(geometry.size.height * 0.62, geometry.size.height - 280)))
+                        HStack { Spacer(minLength: 0); mapButtons(horizontal: geometry.size.height < 650) }
+                        panel(maxHeight: max(220, min(geometry.size.height * 0.62, geometry.size.height - (geometry.size.height < 650 ? 260 : 340))))
                     }
                     .padding(.horizontal, 12)
                     .padding(.vertical, 6)
@@ -83,16 +84,7 @@ struct ConsoleView: View {
             case let .failure(error): model.showToast(error.localizedDescription)
             }
         }
-        .confirmationDialog("地图样式", isPresented: $showMapStyles, titleVisibility: .visible) {
-            ForEach(ConsoleMapStyle.allCases) { style in
-                Button(style.title) {
-                    mapStyle = style
-                    model.showToast("已切换为\(style.title)地图")
-                }
-            }
-            Button("取消", role: .cancel) {}
-        }
-        .alert("收藏当前坐标", isPresented: $showFavoritePrompt) {
+        .alert(model.draft.mode == .path ? "收藏当前轨迹" : "收藏当前坐标", isPresented: $showFavoritePrompt) {
             TextField("名称", text: $favoriteName)
             Button("取消", role: .cancel) {}
             Button("保存") {
@@ -100,9 +92,10 @@ struct ConsoleView: View {
                 favoriteName = ""
             }
         } message: {
-            Text(displayedTarget.coordinateText)
+            Text(model.draft.mode == .path ? "保存全部 \(model.route.count) 个路径点及回放设置" : displayedTarget.coordinateText)
         }
-        .onChange(of: model.target.mode) { mode in
+        .onChange(of: model.draft.mode) { mode in
+            drawing = false
             guard mode == .path, !panelExpanded else { return }
             withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.26)) { panelExpanded = true }
         }
@@ -118,7 +111,7 @@ struct ConsoleView: View {
                          else { favoriteName = ""; showFavoritePrompt = true }
                      },
                      onClear: { model.clearTarget() })
-            .mapChromeRegion()
+            .mapChromeRegion(.panel)
     }
 
     // MARK: - Map
@@ -140,6 +133,7 @@ struct ConsoleView: View {
             route: model.targetSelected && model.draft.mode == .path ? model.route.map { model.mapDatum.map($0.point) } : [],
             mode: model.draft.mode,
             style: mapStyle,
+            drawing: drawing,
             showsTarget: model.targetSelected,
             showsSystemLocation: model.reporter.isAuthorized && model.reportedLocation != nil,
             offsetRadiusMeters: model.draft.mode == .point && offsetEnabled.wrappedValue ? model.target.jitterMeters : nil,
@@ -148,8 +142,9 @@ struct ConsoleView: View {
             recenterToken: model.mapRecenterToken,
             allowsSelection: !(showSearch || showConnection || showConfig || showRoute || showGPX || showMapStyles || showFavoritePrompt),
             selectionBounds: mapViewport,
-            excludedRegions: mapChromeRegions,
+            excludedRegions: Array(mapChromeRegions.values),
             onCloseRoute: { model.closeRoute() },
+            onDrawRoute: { model.addDrawnRoute($0) },
             onTap: { coordinate in
                 if model.draft.mode == .path {
                     model.addRoutePoint(fromMap: coordinate.latitude, longitude: coordinate.longitude)
@@ -187,17 +182,21 @@ struct ConsoleView: View {
                     statusCapsule
                     Spacer(minLength: 8)
                     if model.draft.mode == .path {
+                        circleButton(drawing ? "checkmark" : "pencil.tip", label: drawing ? "结束手绘" : "手绘路径", identifier: "console.route.draw") {
+                            drawing.toggle()
+                            if drawing { panelExpanded = false; model.showToast("拖动地图绘制路径，再次点击手绘按钮退出") }
+                        }
                         circleButton("arrow.uturn.backward", label: "撤销上一个路径点", identifier: "console.route.undo") { model.undoRoutePoint() }
-                            .disabled(model.route.isEmpty || model.fittingRoute)
+
                         circleButton("point.topleft.down.curvedto.point.bottomright.up", label: model.fittingRoute ? "正在贴合路网" : "贴合路网", identifier: "console.route.fit") { model.fitRouteToRoads() }
-                            .disabled(model.route.count < 2 || model.fittingRoute)
+                            .disabled(model.fittingRoute)
                         circleButton("trash", label: "清除路径", identifier: "console.route.clear") { model.clearRoute() }
-                            .disabled(model.route.isEmpty)
+
                     }
                 }
             }
         }
-        .mapChromeRegion()
+        .mapChromeRegion(.header)
     }
 
     private var statusCapsule: some View {
@@ -230,7 +229,7 @@ struct ConsoleView: View {
         .buttonStyle(.plain)
         .accessibilityIdentifier("console.status")
         .accessibilityLabel("定位状态：\(model.locationStatus.title)")
-        .accessibilityHint("查看配件连接与诊断")
+        .buttonHint("查看定位状态、连接与诊断") { model.showToast($0) }
     }
 
     private var statusColor: Color {
@@ -266,6 +265,7 @@ struct ConsoleView: View {
             .buttonStyle(.plain)
             .accessibilityIdentifier("console.search")
             .accessibilityLabel("搜索地点或输入经纬度")
+            .buttonHint("搜索地点、输入坐标或选择收藏") { model.showToast($0) }
 
             if model.targetSelected {
                 circleButton("xmark", label: "清除目标位置", identifier: "console.search.clear") {
@@ -288,76 +288,64 @@ struct ConsoleView: View {
         .buttonStyle(.plain)
         .accessibilityLabel(label)
         .accessibilityIdentifier(identifier)
+        .buttonHint(label) { model.showToast($0) }
     }
 
     // MARK: - Map controls
 
-    private var mapLegend: some View {
-        HStack(spacing: 12) {
-            Label(offsetEnabled.wrappedValue && model.draft.mode == .point ? "偏移范围" : "目标",
-                  systemImage: offsetEnabled.wrappedValue && model.draft.mode == .point ? "circle.dashed" : "scope")
-                .foregroundStyle(AppTheme.accent)
-            Label("系统定位", systemImage: "circle.inset.filled").foregroundStyle(Color.blue)
+    private func mapButtons(horizontal: Bool) -> some View {
+        GlassGroup {
+            if horizontal {
+                HStack(spacing: 10) { mapStyleButton; targetButton; deviceButton }
+            } else {
+                VStack(spacing: 10) { mapStyleButton; targetButton; deviceButton }
+            }
         }
-        .font(.caption2.weight(.medium))
-        .lineLimit(1)
-        .padding(.horizontal, 10).padding(.vertical, 7)
-        .liquidGlass(in: Capsule())
-        .mapChromeRegion()
+        .mapChromeRegion(.mapControls)
     }
 
-    private var mapButtons: some View {
-        GlassGroup {
-          VStack(alignment: .trailing, spacing: 10) {
-            HStack(spacing: 10) {
-            circleButton("map", label: "地图样式：\(mapStyle.title)", identifier: "console.mapStyle") { showMapStyles = true }
-            Button {
-                model.recenterOnTarget()
-            } label: {
-                Image(systemName: "scope")
-                    .font(.system(size: 17, weight: .semibold))
-                    .foregroundStyle(AppTheme.text)
-                    .frame(width: 44, height: 44)
-                    .contentShape(Circle())
-                    .liquidGlass(in: Circle(), interactive: true)
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("回到目标位置")
-            .accessibilityIdentifier("console.recenter")
-            }
+    private var mapStyleButton: some View {
+        circleButton("map", label: "地图样式：\(mapStyle.title)", identifier: "console.mapStyle") { showMapStyles = true }
+            .background(MapStylePopover(isPresented: $showMapStyles, selection: mapStyle) { style in
+                mapStyle = style
+                model.showToast("已切换为\(style.title)地图")
+            }.allowsHitTesting(false))
+    }
 
-            Image(systemName: "location.fill")
-                .font(.system(size: 16, weight: .semibold))
-                .foregroundStyle(AppTheme.accent)
-                .frame(width: 44, height: 44)
-                .contentShape(Circle())
-                .liquidGlass(in: Circle(), interactive: true)
-                .gesture(TapGesture(count: 2).onEnded { model.useDeviceLocation() }
-                    .exclusively(before: TapGesture().onEnded { model.recenterOnDeviceLocation() }))
-                .accessibilityElement(children: .ignore)
-                .accessibilityAddTraits(.isButton)
-                .accessibilityLabel("回到系统定位")
-                .accessibilityHint("轻点回中，双击使用当前位置")
-                .accessibilityAction { model.recenterOnDeviceLocation() }
-                .accessibilityAction(named: Text("使用当前位置")) { model.useDeviceLocation() }
-                .accessibilityIdentifier("console.device")
-          }
-        }
-        .mapChromeRegion()
+    private var targetButton: some View {
+        circleButton("scope", label: "回到目标位置", identifier: "console.recenter") { model.recenterOnTarget() }
+    }
+
+    private var deviceButton: some View {
+        Image(systemName: "location.fill")
+            .font(.system(size: 16, weight: .semibold)).foregroundStyle(AppTheme.accent)
+            .frame(width: 44, height: 44).contentShape(Circle())
+            .liquidGlass(in: Circle(), interactive: true)
+            .gesture(LongPressGesture(minimumDuration: 0.55).onEnded { _ in
+                model.showToast("轻点回中，双击使用当前位置")
+            }.exclusively(before: TapGesture(count: 2).onEnded { model.useDeviceLocation() }
+                .exclusively(before: TapGesture().onEnded { model.recenterOnDeviceLocation() })))
+            .accessibilityElement(children: .ignore).accessibilityAddTraits(.isButton)
+            .accessibilityLabel("回到系统定位").accessibilityHint("轻点回中，双击使用当前位置")
+            .accessibilityAction { model.recenterOnDeviceLocation() }
+            .accessibilityAction(named: Text("使用当前位置")) { model.useDeviceLocation() }
+            .accessibilityIdentifier("console.device")
     }
 }
 
+private enum MapChromeRegion: Hashable { case header, panel, mapControls }
+
 private struct MapChromePreference: PreferenceKey {
-    static let defaultValue: [CGRect] = []
-    static func reduce(value: inout [CGRect], nextValue: () -> [CGRect]) {
-        value.append(contentsOf: nextValue())
+    static let defaultValue: [MapChromeRegion: CGRect] = [:]
+    static func reduce(value: inout [MapChromeRegion: CGRect], nextValue: () -> [MapChromeRegion: CGRect]) {
+        value.merge(nextValue(), uniquingKeysWith: { _, latest in latest })
     }
 }
 
 private extension View {
-    func mapChromeRegion() -> some View {
+    func mapChromeRegion(_ region: MapChromeRegion) -> some View {
         background(GeometryReader { geometry in
-            Color.clear.preference(key: MapChromePreference.self, value: [geometry.frame(in: .global)])
+            Color.clear.preference(key: MapChromePreference.self, value: [region: geometry.frame(in: .global)])
                 .allowsHitTesting(false)
         })
     }

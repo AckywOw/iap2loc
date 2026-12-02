@@ -107,16 +107,25 @@ struct PlaceSearchSheet: View {
                                 model.useFavorite(favorite)
                                 dismiss()
                             } label: {
-                                placeRow(title: favorite.name, detail: "收藏",
-                                         coordinate: GeoPoint(favorite.latitude, favorite.longitude))
+                                HStack(spacing: 10) {
+                                    Image(systemName: favorite.route == nil ? "mappin" : "point.topleft.down.curvedto.point.bottomright.up")
+                                        .foregroundStyle(AppTheme.accent)
+                                    placeRow(title: favorite.name,
+                                             detail: favorite.route.map { "轨迹 · \($0.count) 个路径点" } ?? "收藏坐标",
+                                             coordinate: favorite.coordinate)
+                                }
+                                .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
+                                .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
+                            .accessibilityIdentifier("search.favorite.\(favorite.id)")
                             Button {
                                 model.removeFavorite(favorite.id)
                             } label: {
                                 Image(systemName: "trash")
                                     .font(.footnote)
                                     .foregroundStyle(AppTheme.secondary)
+                                    .frame(width: 44, height: 44).contentShape(Rectangle())
                             }
                             .buttonStyle(.borderless)
                             .accessibilityLabel("删除收藏 \(favorite.name)")

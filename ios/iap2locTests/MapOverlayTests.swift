@@ -150,6 +150,41 @@ final class MapOverlayTests: XCTestCase {
         XCTAssertEqual(sample.fix.latitude, 31.2304)
     }
 
+    func testEditorGesturesRecoverAfterModesModalsAndDrawing() {
+        let point = CLLocationCoordinate2D(latitude: 31, longitude: 121)
+        let picker = MapPicker(target: point, route: [], mode: .point, recenterToken: 0,
+                               selectionBounds: CGRect(x: 0, y: 0, width: 390, height: 600), onTap: { _ in }, onLongPress: { _ in })
+        let coordinator = picker.makeCoordinator()
+        let map = MKMapView()
+        let tap = UITapGestureRecognizer()
+        let press = UILongPressGestureRecognizer()
+        let draw = UIPanGestureRecognizer()
+        map.addGestureRecognizer(tap); map.addGestureRecognizer(press); map.addGestureRecognizer(draw)
+        coordinator.tapRecognizer = tap; coordinator.pressRecognizer = press; coordinator.drawRecognizer = draw
+        for _ in 0..<4 {
+            coordinator.parent.mode = .path
+            coordinator.parent.drawing = true
+            coordinator.updateInteraction(on: map)
+            XCTAssertFalse(map.isScrollEnabled)
+            XCTAssertFalse(tap.isEnabled)
+            XCTAssertTrue(draw.isEnabled)
+            coordinator.parent.mode = .point
+            coordinator.updateInteraction(on: map)
+            XCTAssertTrue(tap.isEnabled)
+            XCTAssertFalse(draw.isEnabled)
+            XCTAssertTrue(map.isScrollEnabled)
+            coordinator.parent.allowsSelection = false
+            coordinator.updateInteraction(on: map)
+            XCTAssertFalse(tap.isEnabled)
+            XCTAssertTrue(map.isUserInteractionEnabled)
+            coordinator.parent.allowsSelection = true
+            coordinator.parent.drawing = false
+            coordinator.updateInteraction(on: map)
+            XCTAssertTrue(tap.isEnabled)
+            XCTAssertTrue(coordinator.canSelect(at: CGPoint(x: 100, y: 200)))
+        }
+    }
+
     func testCameraRecenterPreservesTargetAndZoom() throws {
         let target = CLLocationCoordinate2D(latitude: 31.2304, longitude: 121.4737)
         let system = CLLocationCoordinate2D(latitude: 31.24, longitude: 121.49)

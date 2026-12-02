@@ -111,6 +111,9 @@ final class AppModel: ObservableObject {
     @Published var draft = TargetDraft()
     @Published var route: [RouteVertex] = []
     @Published var routeDirty = false
+    @Published var pathSpeedProfile: PathSpeedProfile = .walking
+    private var pathSpeeds: [PathSpeedProfile: Double] = [.walking: 5, .driving: 60]
+    private var pointTargetSelected = false
     @Published private(set) var fittingRoute = false
     private var directions: MKDirections?
     private var routeRequest = UUID()
@@ -208,7 +211,7 @@ final class AppModel: ObservableObject {
         // Preserve the physical place of native selections made before validation. Explicit
         // WGS-84/device inputs have no native reference and are never rewritten here.
         var rebased = false
-        if var selection = mapTargetSelection, targetSelected,
+        if var selection = mapTargetSelection, pointTargetSelected,
            Double(draft.latitude) == selection.applied.latitude,
            Double(draft.longitude) == selection.applied.longitude {
             let point = selection.resolved(in: verified)
@@ -495,7 +498,9 @@ final class AppModel: ObservableObject {
         update.jitterAltitude = draft.jitterAltitude
         update.altitudeMin = optional(draft.altitudeMin) ?? 5
         update.altitudeMax = optional(draft.altitudeMax) ?? 20
-        update.pathSpeedMps = (optional(draft.pathSpeedKmh) ?? 5) / 3.6
+        let pathSpeed = min(500, max(0, optional(draft.pathSpeedKmh) ?? 5))
+        if !pathSpeedProfile.range.contains(pathSpeed) { pathSpeedProfile = .custom }
+        update.pathSpeedMps = pathSpeed / 3.6
         update.pathLoop = draft.pathLoop
         update.pathSpeedJitterMps = max(0, optional(draft.speedJitterKmh) ?? 0) / 3.6
         if routeDirty { update.route = route }
@@ -508,7 +513,7 @@ final class AppModel: ObservableObject {
         manager.target.setPathActive(targetSelected && accessory.isLocationDesired && locationState == .running && locationStatus == .effective)
 
         target = manager.target.snapshot()
-        if draft.mode == .point { userMovedTarget = true }
+        if draft.mode == .point && targetSelected { userMovedTarget = true }
         if !quiet { showToast("已应用修改") }
         return true
     }
@@ -541,11 +546,13 @@ final class AppModel: ObservableObject {
         userMovedTarget = true
         targetName = name
         targetSelected = true
+        pointTargetSelected = true
         applyDraft(quiet: true)
     }
 
     /// Clears the target without touching the camera, so the empty state is reachable.
     func clearTarget() {
+        if draft.mode == .point { pointTargetSelected = false }
         accessory.stopLocation()
         awaitingDeviceLocation = false
         userMovedTarget = true
@@ -620,12 +627,28 @@ final class AppModel: ObservableObject {
     func setMode(_ mode: TargetMode) {
         if mode != draft.mode { invalidateRouteRequest() }
         draft.mode = mode
-        if mode == .path && route.isEmpty && targetSelected {
+        if mode == .path && route.isEmpty && pointTargetSelected {
             route = [RouteVertex(GeoPoint(target.latitude, target.longitude))]
             mapRouteSelections = mapTargetSelection.map { [0: $0] } ?? [:]
             routeDirty = true
         }
+        targetSelected = mode == .point ? pointTargetSelected : !route.isEmpty
+        if !targetSelected { accessory.stopLocation() }
         applyDraft(quiet: true)
+    }
+
+    func choosePathSpeedProfile(_ profile: PathSpeedProfile) {
+        pathSpeeds[pathSpeedProfile] = Double(draft.pathSpeedKmh) ?? 5
+        pathSpeedProfile = profile
+        let value = pathSpeeds[profile] ?? (Double(draft.pathSpeedKmh) ?? 5)
+        setQuickParameter(\.pathSpeedKmh, value: min(profile.range.upperBound, max(profile.range.lowerBound, value)))
+    }
+
+    func applyParameterDraft(_ edited: TargetDraft) {
+        let coordinateEdited = edited.latitude != draft.latitude || edited.longitude != draft.longitude
+        draft = edited
+        if coordinateEdited && draft.mode == .point { pointTargetSelected = true; targetSelected = true }
+        applyDraft()
     }
 
     // MARK: - Route
@@ -643,6 +666,22 @@ final class AppModel: ObservableObject {
         draft.mode = .path
         userMovedTarget = true
         targetSelected = true
+        applyDraft(quiet: true)
+    }
+
+    func addDrawnRoute(_ coordinates: [CLLocationCoordinate2D]) {
+        guard draft.mode == .path else { return }
+        invalidateRouteRequest()
+        let remaining = max(0, LocationTarget.maxRoutePoints - route.count)
+        let vertices = coordinates.prefix(remaining).filter(CLLocationCoordinate2DIsValid)
+            .map { RouteVertex(mapDatum.wgs(fromMap: $0)) }
+        guard vertices.count >= 2 else { showToast("路径点不足或已达上限"); return }
+        route.append(contentsOf: vertices)
+        mapRouteSelections.removeAll()
+        routeDirty = true
+        userMovedTarget = true
+        targetSelected = true
+        targetName = "手绘路径"
         applyDraft(quiet: true)
     }
 
@@ -691,7 +730,7 @@ final class AppModel: ObservableObject {
 
     func undoRoutePoint() {
         invalidateRouteRequest()
-        guard !route.isEmpty else { return }
+        guard !route.isEmpty else { showToast("还没有路径点"); return }
         mapRouteSelections.removeValue(forKey: route.count - 1)
         route.removeLast()
         routeDirty = true
@@ -706,11 +745,13 @@ final class AppModel: ObservableObject {
         applyDraft(quiet: true)
     }
 
-    func closeRoute() {
-        guard route.count >= 3, let first = route.first,
-              route.last?.point != first.point else { return }
+    @discardableResult
+    func closeRoute() -> Bool {
+        guard draft.mode == .path, route.count >= 3, let first = route.first,
+              route.last?.point != first.point else { return false }
         addRoutePoint(latitude: first.point.latitude, longitude: first.point.longitude)
         showToast("路径已闭合")
+        return true
     }
 
     private func invalidateRouteRequest() {
@@ -730,7 +771,7 @@ final class AppModel: ObservableObject {
         invalidateRouteRequest()
         let revision = routeRequest
         let datum = mapDatum
-        let walking = (Double(draft.pathSpeedKmh) ?? 5) <= 10
+        let walking = pathSpeedProfile == .walking || (pathSpeedProfile == .custom && (Double(draft.pathSpeedKmh) ?? 5) <= 10)
         fittingRoute = true
         Task { @MainActor [weak self] in
             guard let self else { return }
@@ -778,9 +819,10 @@ final class AppModel: ObservableObject {
     // MARK: - Favorites
 
     var currentFavorite: Favorite? {
-        guard targetSelected, draft.mode == .point else { return nil }
+        guard targetSelected else { return nil }
+        if draft.mode == .path { return favorites.first { $0.route == route } }
         let point = GeoPoint(target.latitude, target.longitude)
-        return favorites.first { Geo.distance($0.coordinate, point) < 1 }
+        return favorites.first { $0.route == nil && Geo.distance($0.coordinate, point) < 1 }
     }
     private var favoriteRemovalWindow: TimeInterval { 4 }
 
@@ -817,8 +859,15 @@ final class AppModel: ObservableObject {
             showToast("经纬度格式不正确")
             return
         }
-        config.addFavorite(name: name, latitude: latitude, longitude: longitude,
-                           altitude: optional(draft.altitude), accuracy: optional(draft.accuracy))
+        let savedRoute = draft.mode == .path ? route : nil
+        guard savedRoute?.isEmpty != true else { showToast("请先绘制路径"); return }
+        config.addFavorite(name: name, latitude: savedRoute?.first?.point.latitude ?? latitude,
+                           longitude: savedRoute?.first?.point.longitude ?? longitude,
+                           altitude: optional(draft.altitude), accuracy: optional(draft.accuracy), route: savedRoute,
+                           pathSpeedMps: draft.mode == .path ? target.pathSpeedMps : nil,
+                           pathLoop: draft.mode == .path ? draft.pathLoop : nil,
+                           pathSpeedJitterMps: draft.mode == .path ? target.pathSpeedJitterMps : nil,
+                           pathSpeedProfile: draft.mode == .path ? pathSpeedProfile.rawValue : nil)
         favorites = config.favoritesSnapshot
         showToast("已收藏")
     }
@@ -829,6 +878,26 @@ final class AppModel: ObservableObject {
     }
 
     func useFavorite(_ favorite: Favorite) {
+        if let vertices = favorite.route, !vertices.isEmpty {
+            invalidateRouteRequest()
+            mapTargetSelection = nil
+            mapRouteSelections.removeAll()
+            route = vertices
+            routeDirty = true
+            draft.mode = .path
+            draft.pathSpeedKmh = String(format: "%.1f", (favorite.pathSpeedMps ?? 5 / 3.6) * 3.6)
+            draft.pathLoop = favorite.pathLoop ?? true
+            draft.speedJitterKmh = String(format: "%.1f", (favorite.pathSpeedJitterMps ?? 0) * 3.6)
+            pathSpeedProfile = PathSpeedProfile(rawValue: favorite.pathSpeedProfile ?? "") ?? .custom
+            if let altitude = favorite.altitude { draft.altitude = String(format: "%.1f", altitude) }
+            if let accuracy = favorite.accuracy { draft.accuracy = String(format: "%.1f", accuracy) }
+            targetName = favorite.name
+            targetSelected = true
+            userMovedTarget = true
+            applyDraft(quiet: true)
+            recenterOnTarget()
+            return
+        }
         setPoint(latitude: favorite.latitude, longitude: favorite.longitude,
                  altitude: favorite.altitude, name: favorite.name)
         if let accuracy = favorite.accuracy { draft.accuracy = String(format: "%.1f", accuracy) }

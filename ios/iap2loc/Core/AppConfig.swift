@@ -7,6 +7,11 @@ struct Favorite: Identifiable, Equatable {
     var longitude: Double
     var altitude: Double?
     var accuracy: Double?
+    var route: [RouteVertex]? = nil
+    var pathSpeedMps: Double? = nil
+    var pathLoop: Bool? = nil
+    var pathSpeedJitterMps: Double? = nil
+    var pathSpeedProfile: String? = nil
 
     var coordinate: GeoPoint { GeoPoint(latitude, longitude, altitude) }
 }
@@ -126,7 +131,9 @@ final class AppConfig {
     }
 
     @discardableResult
-    func addFavorite(name: String?, latitude: Double, longitude: Double, altitude: Double?, accuracy: Double?) -> Favorite {
+    func addFavorite(name: String?, latitude: Double, longitude: Double, altitude: Double?, accuracy: Double?,
+                     route: [RouteVertex]? = nil, pathSpeedMps: Double? = nil, pathLoop: Bool? = nil,
+                     pathSpeedJitterMps: Double? = nil, pathSpeedProfile: String? = nil) -> Favorite {
         let favorite = Favorite(
             id: AppConfig.newId(),
             name: {
@@ -136,7 +143,8 @@ final class AppConfig {
             latitude: latitude,
             longitude: longitude,
             altitude: altitude,
-            accuracy: accuracy
+            accuracy: accuracy, route: route, pathSpeedMps: pathSpeedMps, pathLoop: pathLoop,
+            pathSpeedJitterMps: pathSpeedJitterMps, pathSpeedProfile: pathSpeedProfile
         )
 
         gate.lock()
@@ -237,14 +245,26 @@ final class AppConfig {
                     "adapterAddress": adapter,
                 ],
                 "favorites": favorites.map { favorite in
-                    [
+                    var node: [String: Any] = [
                         "id": favorite.id,
                         "name": favorite.name,
                         "latitude": favorite.latitude,
                         "longitude": favorite.longitude,
                         "altitude": favorite.altitude as Any? ?? NSNull(),
                         "accuracy": favorite.accuracy as Any? ?? NSNull(),
-                    ] as [String: Any]
+                    ]
+                    if let route = favorite.route {
+                        node["route"] = route.map { vertex in
+                            ["latitude": vertex.point.latitude, "longitude": vertex.point.longitude,
+                             "altitude": vertex.point.altitude as Any? ?? NSNull(),
+                             "timeSeconds": vertex.timeSeconds as Any? ?? NSNull()] as [String: Any]
+                        }
+                        node["pathSpeedMps"] = favorite.pathSpeedMps as Any? ?? NSNull()
+                        node["pathLoop"] = favorite.pathLoop as Any? ?? NSNull()
+                        node["pathSpeedJitterMps"] = favorite.pathSpeedJitterMps as Any? ?? NSNull()
+                        node["pathSpeedProfile"] = favorite.pathSpeedProfile as Any? ?? NSNull()
+                    }
+                    return node
                 },
             ]
 
@@ -254,13 +274,27 @@ final class AppConfig {
 
     private static func readFavorite(_ node: [String: Any]) -> Favorite? {
         guard let latitude = number(node["latitude"]), let longitude = number(node["longitude"]) else { return nil }
+        var route: [RouteVertex]?
+        if let value = node["route"], !(value is NSNull) {
+            guard let vertices = value as? [[String: Any]], !vertices.isEmpty,
+                  vertices.count <= LocationTarget.maxRoutePoints else { return nil }
+            var parsed: [RouteVertex] = []
+            for vertex in vertices {
+                guard let latitude = number(vertex["latitude"]), let longitude = number(vertex["longitude"]),
+                      latitude.isFinite, longitude.isFinite, abs(latitude) <= 90, abs(longitude) <= 180 else { return nil }
+                parsed.append(RouteVertex(GeoPoint(latitude, longitude, number(vertex["altitude"])), number(vertex["timeSeconds"])))
+            }
+            route = parsed
+        }
         return Favorite(
             id: node["id"] as? String ?? newId(),
             name: node["name"] as? String ?? label(latitude, longitude),
             latitude: latitude,
             longitude: longitude,
             altitude: number(node["altitude"]),
-            accuracy: number(node["accuracy"])
+            accuracy: number(node["accuracy"]), route: route,
+            pathSpeedMps: number(node["pathSpeedMps"]), pathLoop: node["pathLoop"] as? Bool,
+            pathSpeedJitterMps: number(node["pathSpeedJitterMps"]), pathSpeedProfile: node["pathSpeedProfile"] as? String
         )
     }
 

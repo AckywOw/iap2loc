@@ -19,7 +19,8 @@ CONSOLE = {"testConsoleSelectionPathAndSearch", "testContinuousPanelDrag",
 MAP = {"testOffsetRangeAtDifferentZoomLevels", "testConsoleSelectionPathAndSearch",
        "testSingleLocationTapKeepsTheSelectedCoordinate", "testUnavailableEndpointFeedback",
        "testAccessibilityTextAndLandscape"}
-PATH = {"testPathControlsAndClear", "testConsoleSelectionPathAndSearch"}
+PATH = {"testPathControlsAndClear", "testConsoleSelectionPathAndSearch",
+        "testDrawingFavoritesAndModeRoundTrip", "testUnselectedParametersAndSpeedRanges"}
 NEW_POINT = {"testFreshLaunchAndMapStyles", "testPointSelectionAfterOffsetEdits"}
 TRANSFER = {"testConfigurationTransferEntries"}
 GUIDE = {"testOnboardingLight", "testOnboardingDark"}
@@ -28,9 +29,11 @@ DEPENDENCIES = {
     "UI/LocationQuickControls.swift": QUICK | CONSOLE | PATH | NEW_POINT,
     "UI/ConsoleView.swift": MAP | CONSOLE | QUICK | PATH | NEW_POINT,
     "UI/PathQuickControls.swift": PATH,
+    "UI/MapTools.swift": MAP | CONSOLE | QUICK | PATH | NEW_POINT,
+    "UI/PlaceSearchSheet.swift": MAP | PATH,
     "UI/ConfigTransferView.swift": TRANSFER,
     "UI/RouteSheet.swift": PATH,
-    "Core/AppConfig.swift": TRANSFER,
+    "Core/AppConfig.swift": TRANSFER | {"testDrawingFavoritesAndModeRoundTrip"},
     "App/AppModel.swift": MAP | CONSOLE | QUICK | PATH | NEW_POINT | TRANSFER,
     "UI/ConnectionSheet.swift": {"testUnavailableEndpointFeedback"},
     "UI/MapPicker.swift": MAP | PATH | NEW_POINT,

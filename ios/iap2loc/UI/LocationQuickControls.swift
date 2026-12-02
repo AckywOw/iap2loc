@@ -28,7 +28,6 @@ struct LocationQuickControls: View {
                       defaultMinimum: 3, defaultMaximum: 12, floor: 0.1)
         }
         .padding(.vertical, 6)
-        .disabled(!model.targetSelected)
         .onAppear { rememberRadius(radius) }
         .onChange(of: radius) { rememberRadius($0) }
     }
@@ -42,7 +41,7 @@ struct LocationQuickControls: View {
         return VStack(alignment: .leading, spacing: 8) {
             ViewThatFits(in: .horizontal) {
                 HStack(alignment: .center, spacing: 12) {
-                    Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(AppTheme.text)
+                    Text(title).font(QuickControlType.label).foregroundStyle(AppTheme.text)
                         .fixedSize(horizontal: true, vertical: false)
                     Spacer(minLength: 4)
                     valueControl(title, key: key, fallback: fallback, floor: floor, id: id,
@@ -108,7 +107,7 @@ struct LocationQuickControls: View {
         return HStack(spacing: 2) {
             adjustmentButton("减少\(title)", symbol: "minus", id: "\(id).decrease", enabled: !random) { adjust(-1) }
             Text(displayed)
-                .font(.system(.subheadline, design: .monospaced).weight(.semibold))
+                .font(QuickControlType.value)
                 .foregroundStyle(AppTheme.text).lineLimit(1).minimumScaleFactor(0.65)
                 .frame(minWidth: 72)
                 .offset(x: 8)
@@ -175,6 +174,7 @@ struct LocationQuickControls: View {
         }
         .buttonStyle(.plain).accessibilityLabel(label)
         .accessibilityIdentifier("console.quick.\(id)")
+        .buttonHint(label) { model.showToast($0) }
         .disabled(!enabled).opacity(enabled ? 1 : 0.32)
     }
 }
@@ -197,4 +197,9 @@ struct AlignedSwitch: View {
         }
         .accessibilityElement(children: .contain)
     }
+}
+
+enum QuickControlType {
+    static let label = Font.subheadline.weight(.semibold)
+    static let value = Font.system(.subheadline, design: .monospaced).weight(.semibold)
 }

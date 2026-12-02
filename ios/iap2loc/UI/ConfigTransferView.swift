@@ -46,7 +46,7 @@ struct ConfigTransferView: View {
                 let scoped = url.startAccessingSecurityScopedResource()
                 defer { if scoped { url.stopAccessingSecurityScopedResource() } }
                 let data = try Data(contentsOf: url)
-                guard data.count <= 2_000_000,
+                guard data.count <= 64_000_000,
                       let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
                       let favorites = root["favorites"] as? [[String: Any]] else { throw ConfigError.notAnObject }
                 pendingData = data
