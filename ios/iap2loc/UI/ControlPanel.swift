@@ -334,17 +334,18 @@ struct ControlPanel: View {
     private func modeOption(_ title: String, mode: TargetMode) -> some View {
         let selected = model.draft.mode == mode
         return Button { model.setMode(mode) } label: {
-            Text(title).font(.subheadline.weight(selected ? .semibold : .regular))
-                .foregroundStyle(selected ? AppTheme.accent : AppTheme.text)
-                .frame(maxWidth: .infinity, minHeight: 34).contentShape(Capsule())
-                .background {
-                    if selected { Color.clear.liquidGlass(in: Capsule(), interactive: true) }
-                }
+            modeTitle(title, selected: selected)
         }
-        .buttonStyle(.plain)
+        .modifier(ModeSelectionStyle(selected: selected))
         .accessibilityIdentifier("console.mode.\(mode.rawValue)")
         .accessibilityValue(selected ? "已选中" : "未选中")
         .buttonHint(title == "单点" ? "在指定地点保持定位" : "沿轨迹模拟移动") { model.showToast($0) }
+    }
+
+    private func modeTitle(_ title: String, selected: Bool) -> some View {
+        Text(title).font(.subheadline.weight(selected ? .semibold : .regular))
+            .foregroundStyle(selected ? AppTheme.accent : AppTheme.text)
+            .frame(maxWidth: .infinity, minHeight: 34).contentShape(Capsule())
     }
 
     @ViewBuilder private var halfOverview: some View {
@@ -430,6 +431,26 @@ private extension LocationRunState {
 }
 
 private enum PanelMeasurement: Hashable { case summary, details, overview }
+
+/// A native glass button keeps the title above its material when nested in the glass panel.
+private struct ModeSelectionStyle: ViewModifier {
+    let selected: Bool
+    @ViewBuilder func body(content: Content) -> some View {
+        if selected {
+            #if compiler(>=6.2)
+            if #available(iOS 26.0, *) {
+                content.buttonStyle(.glass).tint(.clear).buttonBorderShape(.capsule)
+            } else { legacy(content) }
+            #else
+            legacy(content)
+            #endif
+        } else { content.buttonStyle(.plain) }
+    }
+    private func legacy(_ content: Content) -> some View {
+        content.buttonStyle(.plain).background(.ultraThinMaterial, in: Capsule())
+    }
+}
+
 private struct PanelMeasurements: PreferenceKey {
     static let defaultValue: [PanelMeasurement: CGFloat] = [:]
     static func reduce(value: inout [PanelMeasurement: CGFloat], nextValue: () -> [PanelMeasurement: CGFloat]) {
