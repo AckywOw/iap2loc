@@ -41,17 +41,25 @@ struct ControlPanel: View {
 
     @ViewBuilder private var panelContent: some View {
         if (typeSize.isAccessibilitySize && expanded) || verticalSizeClass == .compact {
-            ScrollView(showsIndicators: false) {
-                VStack(spacing: 12) {
-                    summary
-                    if showsDetails { details }
+            VStack(spacing: 12) {
+                ScrollView(showsIndicators: false) {
+                    VStack(spacing: 12) {
+                        targetRow
+                        if showsDetails { details }
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.top, 28)
+                    .padding(.bottom, 16)
+                }
+                .accessibilityIdentifier("console.panel.details")
+                VStack(spacing: 8) {
+                    primaryAction
+                    modePicker
                 }
                 .padding(.horizontal, 16)
-                .padding(.top, 28)
-                .padding(.bottom, 16)
+                .padding(.bottom, 12)
             }
             .frame(height: dragStartHeight != nil ? interactiveHeight : upperHeight)
-            .accessibilityIdentifier("console.panel.details")
         } else {
             VStack(spacing: 12) {
                 VStack(spacing: 8) { summary }
@@ -79,6 +87,7 @@ struct ControlPanel: View {
         Group {
             targetRow
             primaryAction
+            modePicker
         }
     }
 
@@ -268,7 +277,6 @@ struct ControlPanel: View {
 
     private var details: some View {
         VStack(spacing: 12) {
-            modePicker
             if model.draft.mode == .point {
                 pointDetails
             } else {

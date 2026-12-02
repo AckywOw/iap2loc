@@ -63,6 +63,11 @@ final class InterfaceTests: XCTestCase {
     }
 
     private func revealPanelAction(_ element: XCUIElement) {
+        let mode = app.segmentedControls["console.mode"]
+        if mode.exists && element.exists && !element.frame.isEmpty && mode.frame.contains(element.frame) {
+            XCTAssertTrue(element.isHittable, "the mode picker is pinned below the location action")
+            return
+        }
         expandPanel()
         let details = app.scrollViews["console.panel.details"]
         XCTAssertTrue(details.waitForExistence(timeout: 5))
@@ -70,6 +75,10 @@ final class InterfaceTests: XCTestCase {
             let window = app.windows.firstMatch.frame
             let action = app.buttons["console.start"].frame
             let bottom = app.tabBars.firstMatch.frame.minY - 16
+            if action.minY >= details.frame.minY && action.maxY >= details.frame.maxY {
+                return details.frame.intersection(CGRect(x: window.minX, y: window.minY,
+                    width: window.width, height: max(0, action.minY - window.minY - 8)))
+            }
             let visibleCard = CGRect(x: window.minX, y: action.maxY + 12,
                                      width: window.width, height: max(0, bottom - action.maxY - 12))
             return details.frame.intersection(visibleCard)
