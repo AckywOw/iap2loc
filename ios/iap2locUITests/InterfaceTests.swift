@@ -513,7 +513,8 @@ final class InterfaceTests: XCTestCase {
 
     func testDrawingFavoritesAndModeRoundTrip() {
         launch()
-        expandPanel()
+        // The mode picker is pinned even when collapsed. Switch before expanding
+        // so the tap cannot target its previous frame during the panel animation.
         let path = app.segmentedControls.buttons["路径"]
         revealPanelAction(path)
         path.tap()
