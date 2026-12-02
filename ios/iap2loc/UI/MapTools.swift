@@ -25,16 +25,19 @@ struct MapStylePopover: UIViewControllerRepresentable {
     func updateUIViewController(_ controller: UIViewController, context: Context) {
         context.coordinator.parent = self
         if !isPresented {
-            if controller.presentedViewController != nil { controller.dismiss(animated: true) }
+            if let popover = context.coordinator.presentedPopover, !popover.isBeingDismissed {
+                popover.dismiss(animated: true)
+            }
             return
         }
-        guard controller.presentedViewController == nil, controller.view.window != nil else { return }
+        guard context.coordinator.presentedPopover == nil, controller.view.window != nil else { return }
         let coordinator = context.coordinator
         let content = MapStyleOptions(selection: selection) { style in
             coordinator.parent.onSelect(style)
             coordinator.parent.isPresented = false
         }
         let host = UIHostingController(rootView: content)
+        coordinator.presentedPopover = host
         host.overrideUserInterfaceStyle = colorScheme == .dark ? .dark : .light
         host.preferredContentSize = CGSize(width: 220, height: 168)
         host.modalPresentationStyle = .popover
@@ -48,14 +51,17 @@ struct MapStylePopover: UIViewControllerRepresentable {
     }
     final class Coordinator: NSObject, UIPopoverPresentationControllerDelegate {
         var parent: MapStylePopover
+        weak var presentedPopover: UIViewController?
         init(_ parent: MapStylePopover) { self.parent = parent }
         func adaptivePresentationStyle(for controller: UIPresentationController) -> UIModalPresentationStyle { .none }
         func adaptivePresentationStyle(for controller: UIPresentationController,
                                        traitCollection: UITraitCollection) -> UIModalPresentationStyle { .none }
         func presentationControllerDidDismiss(_ presentationController: UIPresentationController) {
+            presentedPopover = nil
             parent.isPresented = false
         }
         func popoverPresentationControllerDidDismissPopover(_ popoverPresentationController: UIPopoverPresentationController) {
+            presentedPopover = nil
             parent.isPresented = false
         }
     }

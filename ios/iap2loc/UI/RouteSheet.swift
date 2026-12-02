@@ -48,8 +48,8 @@ struct RouteSheet: View {
                     }
                     .accessibilityIdentifier("route.import")
 
-                    Button("撤销上一个点") { model.undoRoutePoint() }
-                        .disabled(model.route.isEmpty)
+                    Button("撤销上一次路径操作") { model.undoRoutePoint() }
+                        .disabled(model.routeUndoCount == 0 && !model.fittingRoute)
 
                     Button("清空路径", role: .destructive) { model.clearRoute() }
                         .disabled(model.route.isEmpty)

@@ -12,6 +12,7 @@ struct Favorite: Identifiable, Equatable {
     var pathLoop: Bool? = nil
     var pathSpeedJitterMps: Double? = nil
     var pathSpeedProfile: String? = nil
+    var pathRealism: Bool? = nil
 
     var coordinate: GeoPoint { GeoPoint(latitude, longitude, altitude) }
 }
@@ -133,7 +134,7 @@ final class AppConfig {
     @discardableResult
     func addFavorite(name: String?, latitude: Double, longitude: Double, altitude: Double?, accuracy: Double?,
                      route: [RouteVertex]? = nil, pathSpeedMps: Double? = nil, pathLoop: Bool? = nil,
-                     pathSpeedJitterMps: Double? = nil, pathSpeedProfile: String? = nil) -> Favorite {
+                     pathSpeedJitterMps: Double? = nil, pathSpeedProfile: String? = nil, pathRealism: Bool? = nil) -> Favorite {
         let favorite = Favorite(
             id: AppConfig.newId(),
             name: {
@@ -144,7 +145,7 @@ final class AppConfig {
             longitude: longitude,
             altitude: altitude,
             accuracy: accuracy, route: route, pathSpeedMps: pathSpeedMps, pathLoop: pathLoop,
-            pathSpeedJitterMps: pathSpeedJitterMps, pathSpeedProfile: pathSpeedProfile
+            pathSpeedJitterMps: pathSpeedJitterMps, pathSpeedProfile: pathSpeedProfile, pathRealism: pathRealism
         )
 
         gate.lock()
@@ -263,6 +264,7 @@ final class AppConfig {
                         node["pathLoop"] = favorite.pathLoop as Any? ?? NSNull()
                         node["pathSpeedJitterMps"] = favorite.pathSpeedJitterMps as Any? ?? NSNull()
                         node["pathSpeedProfile"] = favorite.pathSpeedProfile as Any? ?? NSNull()
+                        node["pathRealism"] = favorite.pathRealism as Any? ?? NSNull()
                     }
                     return node
                 },
@@ -294,7 +296,7 @@ final class AppConfig {
             altitude: number(node["altitude"]),
             accuracy: number(node["accuracy"]), route: route,
             pathSpeedMps: number(node["pathSpeedMps"]), pathLoop: node["pathLoop"] as? Bool,
-            pathSpeedJitterMps: number(node["pathSpeedJitterMps"]), pathSpeedProfile: node["pathSpeedProfile"] as? String
+            pathSpeedJitterMps: number(node["pathSpeedJitterMps"]), pathSpeedProfile: node["pathSpeedProfile"] as? String, pathRealism: node["pathRealism"] as? Bool
         )
     }
 

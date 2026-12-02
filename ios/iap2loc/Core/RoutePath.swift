@@ -26,6 +26,7 @@ final class RoutePath {
     private let cumulative: [Double]
     private let times: [Double]?
     private let duration: Double
+    private var turns: [(distance: Double, scale: Double)] = []
     let lengthMeters: Double
     let signature: Int64
 
@@ -58,6 +59,7 @@ final class RoutePath {
         times = timeline?.times
         duration = timeline?.duration ?? 0
         signature = RoutePath.computeSignature(vertices)
+        buildTurns()
     }
 
     /// Samples the polyline at a distance from the start, clamped to the ends.
@@ -130,6 +132,52 @@ final class RoutePath {
         var sample = at(distance)
         sample.speedMetersPerSecond = speedAt(index)
         return sample
+    }
+
+    /// Convert distance progress back to recorded time for non-uniform GPX timelines.
+    func time(atDistance distance: Double) -> Double {
+        guard let times, lengthMeters > 0 else { return 0 }
+        let position = min(lengthMeters, max(0, distance))
+        let index = floorIndex(cumulative, position)
+        guard index < points.count - 1 else { return duration }
+        let span = cumulative[index + 1] - cumulative[index]
+        let ratio = span > 0 ? (position - cumulative[index]) / span : 0
+        return times[index] + (times[index + 1] - times[index]) * ratio
+    }
+
+    /// Reduce speed before a sharp turn, then recover smoothly after it. No routing service needed.
+    func turnSpeedScale(at distance: Double, speed: Double) -> Double {
+        let approach = max(6, min(200, speed * 3))
+        let recovery = max(4, min(50, speed * 1.5))
+        var scale = 1.0
+        for turn in turns {
+            let delta = turn.distance - distance
+            if delta < -recovery { continue }
+            if delta > approach { break }
+            let blend = min(1, abs(delta) / (delta >= 0 ? approach : recovery))
+            scale = min(scale, turn.scale + (1 - turn.scale) * blend)
+        }
+        return scale
+    }
+
+    private func buildTurns() {
+        guard points.count >= 3, lengthMeters > 1 else { return }
+        func append(at distance: Double, incoming: GeoPoint, pivot: GeoPoint, outgoing: GeoPoint) {
+            let raw = abs(Geo.bearing(incoming, pivot) - Geo.bearing(pivot, outgoing))
+            let angle = min(raw, 360 - raw)
+            if angle >= 45 { turns.append((distance, max(0.18, 1 - angle / 150))) }
+        }
+        for index in 1..<(points.count - 1) {
+            let distance = cumulative[index]
+            guard distance > 1, lengthMeters - distance > 1 else { continue }
+            append(at: distance, incoming: at(max(0, distance - 8)).point,
+                   pivot: points[index], outgoing: at(min(lengthMeters, distance + 8)).point)
+        }
+        if let first = points.first, let last = points.last, Geo.distance(first, last) < 1 {
+            append(at: 0, incoming: at(max(0, lengthMeters - 8)).point, pivot: first, outgoing: at(8).point)
+            append(at: lengthMeters, incoming: at(max(0, lengthMeters - 8)).point, pivot: last, outgoing: at(8).point)
+        }
+        turns.sort { $0.distance < $1.distance }
     }
 
     private func speedAt(_ index: Int) -> Double {

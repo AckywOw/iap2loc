@@ -54,6 +54,61 @@ final class PathPlaybackTests: XCTestCase {
         XCTAssertEqual(PathSpeedProfile.custom.range, 0...500)
     }
 
+    func testRealismSlowsAtRightAnglesAndRecoversWithoutMovingOnToggle() {
+        let vertices = [RouteVertex(GeoPoint(0, 0)), RouteVertex(GeoPoint(0, 0.001)), RouteVertex(GeoPoint(0.001, 0.001))]
+        let path = RoutePath(vertices)
+        let corner = path.lengthMeters / 2
+        XCTAssertEqual(path.turnSpeedScale(at: 0, speed: 10), 1)
+        XCTAssertLessThan(path.turnSpeedScale(at: corner, speed: 10), 0.5)
+        XCTAssertEqual(path.turnSpeedScale(at: corner + 30, speed: 10), 1)
+        let target = LocationTarget(latitude: 0, longitude: 0, clock: { 0 })
+        target.apply(TargetUpdate(mode: .path, route: vertices, pathSpeedMps: 10, pathRealism: true))
+        target.seekPath(to: 0.5)
+        target.setPathActive(true)
+        let slow = target.next()
+        XCTAssertLessThan(slow.speedMetersPerSecond ?? 10, 5)
+        target.apply(TargetUpdate(pathRealism: false))
+        let normal = target.next()
+        XCTAssertEqual(normal.speedMetersPerSecond, 10)
+        XCTAssertEqual(normal.longitude, slow.longitude)
+        XCTAssertEqual(normal.latitude, slow.latitude)
+    }
+
+    func testRealismAlsoSlowsWhenSamplesAreFiveSecondsApart() {
+        var sparseClock: Int64 = 0
+        var frequentClock: Int64 = 0
+        let sparse = LocationTarget(latitude: 0, longitude: 0, clock: { sparseClock })
+        let frequent = LocationTarget(latitude: 0, longitude: 0, clock: { frequentClock })
+        let update = TargetUpdate(mode: .path,
+            route: [RouteVertex(GeoPoint(0, 0)), RouteVertex(GeoPoint(0, 0.001)), RouteVertex(GeoPoint(0.001, 0.001))],
+            pathSpeedMps: 10, pathLoop: false, pathRealism: true)
+        sparse.apply(update); frequent.apply(update)
+        sparse.setPathActive(true); frequent.setPathActive(true)
+        for step in 1...100 {
+            frequentClock = Int64(step * 200)
+            _ = frequent.snapshot()
+            if step % 25 == 0 { sparseClock = frequentClock; _ = sparse.snapshot() }
+        }
+        XCTAssertEqual(sparse.snapshot().pathTravelledMeters, frequent.snapshot().pathTravelledMeters, accuracy: 0.05)
+        XCTAssertLessThan(sparse.snapshot().pathTravelledMeters, 200)
+    }
+
+    func testSeekingTimedRouteUsesDistanceAndCanHoldTheLoopEndpoint() {
+        var now: Int64 = 0
+        let target = LocationTarget(latitude: 0, longitude: 0, clock: { now })
+        target.apply(TargetUpdate(mode: .path, route: [RouteVertex(GeoPoint(0, 0), 0),
+            RouteVertex(GeoPoint(0, 0.001), 10), RouteVertex(GeoPoint(0, 0.002), 100)]))
+        target.seekPath(to: 0.5)
+        XCTAssertEqual(target.next().longitude, 0.001, accuracy: 1e-8)
+        now = 20_000
+        XCTAssertEqual(target.next().longitude, 0.001, accuracy: 1e-8)
+        target.seekPath(to: 1)
+        XCTAssertEqual(target.next().longitude, 0.002, accuracy: 1e-8)
+        target.setPathActive(true)
+        now += 1000
+        XCTAssertLessThan(target.next().longitude, 0.001)
+    }
+
     func testTimedGPXAlsoWaitsAndPauses() {
         var now: Int64 = 0
         let target = LocationTarget(latitude: 0, longitude: 0, clock: { now })
@@ -145,6 +200,7 @@ final class ConsoleStateTests: XCTestCase {
             model.route[1].timeSeconds = 20
             model.routeDirty = true
             model.applyDraft(quiet: true)
+            model.setQuickFlag(\.pathRealism, value: true)
             model.addFavorite(name: "完整轨迹")
             let favorite = try XCTUnwrap(model.currentFavorite)
             XCTAssertEqual(favorite.route, model.route)
@@ -156,6 +212,7 @@ final class ConsoleStateTests: XCTestCase {
             XCTAssertEqual(model.draft.mode, .path)
             XCTAssertEqual(model.route, favorite.route)
             XCTAssertTrue(model.target.pathTimed)
+            XCTAssertTrue(model.draft.pathRealism)
             XCTAssertEqual(model.currentFavorite?.id, favorite.id)
         }
     }
@@ -173,6 +230,55 @@ final class ConsoleStateTests: XCTestCase {
             model.togglePathMovement()
             XCTAssertFalse(model.pathMovementPaused)
             XCTAssertFalse(model.shouldAdvancePath, "resuming must still wait for an active effective location")
+        }
+    }
+
+    func testSeekingRetainsManualPauseAndDoesNotRestartLocation() throws {
+        try withModel { model in
+            model.addRoutePoint(latitude: 0, longitude: 0)
+            model.addRoutePoint(latitude: 0, longitude: 0.01)
+            model.togglePathMovement()
+            let before = model.locationState
+            model.beginRouteSeek()
+            model.seekRouteProgress(0.5)
+            model.endRouteSeek()
+            XCTAssertTrue(model.pathMovementPaused)
+            XCTAssertFalse(model.pathSeeking)
+            XCTAssertEqual(model.locationState, before)
+            XCTAssertEqual(model.target.pathTravelledMeters, model.target.routeLengthMeters / 2, accuracy: 0.01)
+        }
+    }
+
+    func testUndoRestoresWholeDrawingClearAndRoadOperations() throws {
+        try withModel { model in
+            model.addRoutePoint(latitude: 31, longitude: 121)
+            model.addRoutePoint(latitude: 31.01, longitude: 121.01)
+            let original = model.route
+            model.addDrawnRoute([.init(latitude: 31.02, longitude: 121.02), .init(latitude: 31.03, longitude: 121.03)])
+            model.undoRoutePoint()
+            XCTAssertEqual(model.route, original, "one undo removes the whole stroke")
+            model.applyRoadRoute([RouteVertex(GeoPoint(31, 121)), RouteVertex(GeoPoint(31.005, 121.006)), RouteVertex(GeoPoint(31.01, 121.01))])
+            model.undoRoutePoint()
+            XCTAssertEqual(model.route, original, "one undo restores the unsnapped route")
+            model.clearRoute()
+            XCTAssertTrue(model.route.isEmpty)
+            model.undoRoutePoint()
+            XCTAssertEqual(model.route, original)
+            XCTAssertFalse(model.accessory.isLocationDesired, "undo must not restart the stopped accessory")
+        }
+    }
+
+    func testUndoRestoresTheRouteBeforeGPXImport() throws {
+        try withModel { model in
+            model.addRoutePoint(latitude: 31, longitude: 121)
+            model.addRoutePoint(latitude: 31.01, longitude: 121.01)
+            let original = model.route
+            let url = model.config.file.deletingLastPathComponent().appendingPathComponent("undo.gpx")
+            try Data("<gpx><trk><trkseg><trkpt lat=\"32\" lon=\"122\"/><trkpt lat=\"32.01\" lon=\"122.01\"/><trkpt lat=\"32.02\" lon=\"122.02\"/></trkseg></trk></gpx>".utf8).write(to: url)
+            model.importGPX(url)
+            XCTAssertEqual(model.route.count, 3)
+            model.undoRoutePoint()
+            XCTAssertEqual(model.route, original)
         }
     }
 

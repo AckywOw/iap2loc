@@ -34,6 +34,7 @@ struct TargetUpdate {
     var pathSpeedMps: Double?
     var pathLoop: Bool?
     var pathSpeedJitterMps: Double?
+    var pathRealism: Bool?
     var latitude: Double?
     var longitude: Double?
     var altitude: Double?
@@ -79,6 +80,7 @@ struct TargetState {
     var pathTimed: Bool
     var pathSpeedJitterMps: Double
     var resolvedPathSpeedMps: Double
+    var pathRealism: Bool
     var quality: Int
     var satellites: Int
 }
@@ -118,6 +120,11 @@ final class LocationTarget {
     private var pathSpeedJitterMps = 0.0
     private var resolvedPathSpeedMps = 1.4
     private var speedRollTicks: Int64?
+    private var pathRealism = false
+    private var jitteredPathSpeedMps = 1.4
+    private var realismTicks: Int64?
+    private var pathTimeScale = 1.0
+    private var seekedAtEnd = false
     private var pathAnchorTicks: Int64
     private var pathAnchorMeters = 0.0
     private var pathAnchorSeconds = 0.0
@@ -147,6 +154,7 @@ final class LocationTarget {
         gate.lock()
         defer { gate.unlock() }
 
+        rollPathSpeedIfNeeded()
         let oldLatitude = latitude
         let oldLongitude = longitude
         let oldAccuracy = accuracyMeters
@@ -187,6 +195,8 @@ final class LocationTarget {
                 rebasePath()
                 pathSpeedMps = next
                 resolvedPathSpeedMps = next
+                jitteredPathSpeedMps = next
+                realismTicks = nil
                 speedRollTicks = nil
             }
         }
@@ -194,7 +204,17 @@ final class LocationTarget {
             rebasePath()
             pathSpeedJitterMps = min(50, max(0, jitter))
             resolvedPathSpeedMps = pathSpeedMps
+            jitteredPathSpeedMps = pathSpeedMps
+            realismTicks = nil
             speedRollTicks = nil
+        }
+
+        if let realism = update.pathRealism, realism != pathRealism {
+            rebasePath()
+            pathRealism = realism
+            pathTimeScale = 1
+            resolvedPathSpeedMps = jitteredPathSpeedMps
+            realismTicks = nil
         }
 
         if let value = update.latitude, value.isFinite { latitude = Geo.normalizeLatitude(value) }
@@ -217,6 +237,9 @@ final class LocationTarget {
             pathAnchorMeters = 0
             pathAnchorSeconds = 0
             pathAnchorTicks = clock()
+            seekedAtEnd = false
+            pathTimeScale = 1
+            realismTicks = nil
         }
 
         // The jitter is rolled once per real change. The UI re-sends every field on each
@@ -261,7 +284,8 @@ final class LocationTarget {
             pathTimed: route?.hasTimeline ?? false,
             pathSpeedJitterMps: pathSpeedJitterMps,
             resolvedPathSpeedMps: !pathAdvancing || (!pathLoop && currentSample().distanceMeters >= (route?.lengthMeters ?? 0))
-                ? 0 : route?.hasTimeline == true ? currentSample().speedMetersPerSecond : resolvedPathSpeedMps,
+                ? 0 : route?.hasTimeline == true ? currentSample().speedMetersPerSecond * pathTimeScale : resolvedPathSpeedMps,
+            pathRealism: pathRealism,
             quality: quality,
             satellites: satellites
         )
@@ -280,7 +304,7 @@ final class LocationTarget {
                 longitude: sample.point.longitude,
                 altitudeMeters: sample.point.altitude ?? resolvedAltitudeMeters,
                 speedMetersPerSecond: !pathAdvancing || (!pathLoop && sample.distanceMeters >= current.lengthMeters)
-                    ? 0 : current.hasTimeline ? sample.speedMetersPerSecond : resolvedPathSpeedMps,
+                    ? 0 : current.hasTimeline ? sample.speedMetersPerSecond * pathTimeScale : resolvedPathSpeedMps,
                 bearingDegrees: sample.bearing,
                 accuracyMeters: resolvedAccuracyMeters,
                 quality: quality,
@@ -300,14 +324,15 @@ final class LocationTarget {
     }
 
     /// Where the path is right now: GPX timing when available, constant speed otherwise.
-    private func currentSample() -> RouteSample {
+    private func currentSample(at ticks: Int64? = nil) -> RouteSample {
         guard let current = route else {
             return RouteSample(point: GeoPoint(latitude, longitude), bearing: 0, speedMetersPerSecond: 0, distanceMeters: 0)
         }
-        let elapsed = pathAdvancing ? Double(max(0, clock() - pathAnchorTicks)) / 1000.0 : 0
+        let elapsed = pathAdvancing ? Double(max(0, (ticks ?? clock()) - pathAnchorTicks)) / 1000.0 : 0
 
+        if seekedAtEnd && elapsed == 0 { return current.at(current.lengthMeters) }
         if current.hasTimeline {
-            return current.atTime(pathAnchorSeconds + elapsed, loop: pathLoop)
+            return current.atTime(pathAnchorSeconds + elapsed * pathTimeScale, loop: pathLoop)
         }
 
         let distance = pathAnchorMeters + resolvedPathSpeedMps * elapsed
@@ -321,16 +346,18 @@ final class LocationTarget {
     }
 
     /// Keeps the current position when speed or looping changes mid-path.
-    private func rebasePath() {
-        let elapsed = pathAdvancing ? Double(max(0, clock() - pathAnchorTicks)) / 1000.0 : 0
+    private func rebasePath(at ticks: Int64? = nil) {
+        let now = ticks ?? clock()
+        let elapsed = pathAdvancing ? Double(max(0, now - pathAnchorTicks)) / 1000.0 : 0
         if let current = route {
             if current.hasTimeline {
-                pathAnchorSeconds += elapsed
+                pathAnchorSeconds += elapsed * pathTimeScale
             } else if current.isUsable {
-                pathAnchorMeters = currentSample().distanceMeters
+                pathAnchorMeters = currentSample(at: now).distanceMeters
             }
         }
-        pathAnchorTicks = clock()
+        if elapsed > 0 { seekedAtEnd = false }
+        pathAnchorTicks = now
     }
 
     /// Only the lifecycle/status owner permits movement; no elapsed time accrues while paused.
@@ -338,19 +365,59 @@ final class LocationTarget {
         gate.lock()
         defer { gate.unlock() }
         guard active != pathAdvancing else { return }
+        rollPathSpeedIfNeeded()
         rebasePath()
         pathAdvancing = active
         speedRollTicks = nil
+        realismTicks = nil
+    }
+
+    func seekPath(to fraction: Double) {
+        guard fraction.isFinite else { return }
+        gate.lock()
+        defer { gate.unlock() }
+        guard let route, route.isUsable else { return }
+        let progress = min(1, max(0, fraction))
+        pathAnchorMeters = progress * route.lengthMeters
+        pathAnchorSeconds = route.time(atDistance: pathAnchorMeters)
+        pathAnchorTicks = clock()
+        seekedAtEnd = progress >= 1
+        realismTicks = nil
     }
 
     private func rollPathSpeedIfNeeded() {
-        guard mode == .path, pathAdvancing, pathSpeedJitterMps > 0,
-              route?.hasTimeline != true else { return }
+        guard mode == .path, pathAdvancing else { return }
         let now = clock()
-        guard speedRollTicks.map({ now - $0 >= 1000 }) ?? true else { return }
+        if pathRealism {
+            // Integrate turn slowdown in bounded steps, even when the UI/sender samples slowly.
+            var steps = 0
+            while pathAnchorTicks < now && steps < 2000 {
+                updatePathVelocity(at: pathAnchorTicks)
+                rebasePath(at: min(now, pathAnchorTicks + 200))
+                steps += 1
+            }
+            if pathAnchorTicks < now { rebasePath(at: now) }
+            updatePathVelocity(at: now)
+            return
+        }
+        guard pathSpeedJitterMps > 0, route?.hasTimeline != true,
+              speedRollTicks.map({ now - $0 >= 1000 }) ?? true else { return }
         rebasePath()
-        resolvedPathSpeedMps = max(0, pathSpeedMps + (random() * 2 - 1) * pathSpeedJitterMps)
-        speedRollTicks = now
+        updatePathVelocity(at: now)
+    }
+
+    private func updatePathVelocity(at ticks: Int64) {
+        if pathSpeedJitterMps > 0, route?.hasTimeline != true,
+           speedRollTicks.map({ ticks - $0 >= 1000 }) ?? true {
+            jitteredPathSpeedMps = max(0, pathSpeedMps + (random() * 2 - 1) * pathSpeedJitterMps)
+            speedRollTicks = ticks
+        }
+        let sample = currentSample(at: ticks)
+        let speed = route?.hasTimeline == true ? sample.speedMetersPerSecond : jitteredPathSpeedMps
+        let scale = pathRealism ? route?.turnSpeedScale(at: sample.distanceMeters, speed: speed) ?? 1 : 1
+        resolvedPathSpeedMps = jitteredPathSpeedMps * scale
+        pathTimeScale = scale
+        realismTicks = ticks
     }
 
     /// One roll per target change: a fixed offset, accuracy and altitude for the whole stop.

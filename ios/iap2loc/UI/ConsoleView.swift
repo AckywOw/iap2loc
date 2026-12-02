@@ -186,7 +186,8 @@ struct ConsoleView: View {
                             drawing.toggle()
                             if drawing { panelExpanded = false; model.showToast("拖动地图绘制路径，再次点击手绘按钮退出") }
                         }
-                        circleButton("arrow.uturn.backward", label: "撤销上一个路径点", identifier: "console.route.undo") { model.undoRoutePoint() }
+                        circleButton("arrow.uturn.backward", label: "撤销上一次路径操作", identifier: "console.route.undo") { model.undoRoutePoint() }
+                            .accessibilityValue("\(model.routeUndoCount) 步可撤销")
 
                         circleButton("point.topleft.down.curvedto.point.bottomright.up", label: model.fittingRoute ? "正在贴合路网" : "贴合路网", identifier: "console.route.fit") { model.fitRouteToRoads() }
                             .disabled(model.fittingRoute)

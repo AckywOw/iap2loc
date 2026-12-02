@@ -64,7 +64,8 @@ final class InterfaceTests: XCTestCase {
 
     private func revealPanelAction(_ element: XCUIElement) {
         let mode = app.segmentedControls["console.mode"]
-        if mode.exists && element.exists && !element.frame.isEmpty && mode.frame.contains(element.frame) {
+        if element.exists && !element.frame.isEmpty &&
+            ((mode.exists && mode.frame.contains(element.frame)) || ["单点", "路径"].contains(element.label)) {
             XCTAssertTrue(element.isHittable, "the mode picker is pinned below the location action")
             return
         }
@@ -494,6 +495,15 @@ final class InterfaceTests: XCTestCase {
         XCTAssertFalse(app.staticTexts["速度模式"].exists)
         setQuickSwitch("console.path.jitter.toggle", enabled: true)
         XCTAssertTrue(app.sliders["console.path.jitter"].waitForExistence(timeout: 5))
+        let realism = app.switches["console.path.realism"]
+        setQuickSwitch("console.path.realism", enabled: true)
+        XCTAssertEqual(realism.value as? String, "1")
+        let progress = app.sliders["console.path.progress"]
+        revealPanelAction(progress)
+        progress.adjust(toNormalizedSliderPosition: 0.5)
+        let percentage = app.staticTexts["console.path.progress.value"].label.replacingOccurrences(of: "%", with: "")
+        XCTAssertGreaterThan(Double(percentage) ?? 0, 0)
+        XCTAssertLessThan(Double(percentage) ?? 100, 100)
         capture("42-path-speed-jitter")
         app.buttons["console.route.clear"].tap()
         XCTAssertEqual(app.staticTexts["console.target.title"].label, "未选择位置")
@@ -530,6 +540,9 @@ final class InterfaceTests: XCTestCase {
             (self.app.buttons["console.favorite"].value as? String) == "已收藏"
         }, object: nil)
         XCTAssertEqual(XCTWaiter.wait(for: [saved], timeout: 5), .completed)
+        app.buttons["console.route.clear"].tap()
+        app.buttons["console.route.undo"].tap()
+        XCTAssertEqual(app.staticTexts["console.target.title"].label, "手绘路径")
         app.buttons["console.route.clear"].tap()
         app.buttons["console.search"].tap()
         let favorite = app.buttons.containing(.staticText, identifier: name).firstMatch

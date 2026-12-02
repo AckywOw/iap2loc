@@ -6,12 +6,30 @@ struct PathQuickControls: View {
     @Binding var offsetEnabled: Bool
     @State private var jitterEnabled = false
     @State private var previousJitter = 5.0
+    private var progress: Double {
+        guard model.target.routeLengthMeters > 0 else { return 0 }
+        return min(1, max(0, model.target.pathTravelledMeters / model.target.routeLengthMeters))
+    }
     private var range: ClosedRange<Double> { model.pathSpeedProfile.range }
     private var speed: Double { min(range.upperBound, max(range.lowerBound, Double(model.draft.pathSpeedKmh) ?? 5)) }
     private var jitter: Double { min(20, max(0, Double(model.draft.speedJitterKmh) ?? 0)) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
+            HStack {
+                Text("路径进度").font(QuickControlType.label)
+                Spacer()
+                Text(String(format: "%.0f%%", progress * 100)).font(QuickControlType.value)
+                    .accessibilityIdentifier("console.path.progress.value")
+            }
+            Slider(value: Binding(get: { progress }, set: { model.seekRouteProgress($0) }), in: 0...1,
+                   onEditingChanged: { editing in
+                       if editing { model.beginRouteSeek() } else { model.endRouteSeek() }
+                   })
+                .tint(AppTheme.accent).accessibilityLabel("路径进度")
+                .accessibilityIdentifier("console.path.progress")
+                .disabled(model.target.routeLengthMeters <= 0)
+
             Picker("循环模式", selection: Binding(get: { model.draft.pathLoop },
                                                    set: { model.setQuickFlag(\.pathLoop, value: $0) })) {
                 Text("路径循环").tag(true)
@@ -62,6 +80,9 @@ struct PathQuickControls: View {
                         .accessibilityIdentifier("console.path.jitter")
                 }
             }
+            AlignedSwitch("拟真模式", identifier: "console.path.realism", isOn: Binding(
+                get: { model.draft.pathRealism }, set: { model.setQuickFlag(\.pathRealism, value: $0) }))
+                .font(QuickControlType.label)
             Divider().overlay(AppTheme.separator)
             LocationQuickControls(model: model, previousRadius: $previousRadius,
                                   offsetEnabled: $offsetEnabled, showsOffset: false, showsRandomFields: false)
@@ -72,6 +93,7 @@ struct PathQuickControls: View {
                 .font(.caption).foregroundStyle(AppTheme.secondary)
                 .accessibilityIdentifier("console.path.playback")
         }
+        .onDisappear { model.endRouteSeek() }
         .onAppear {
             jitterEnabled = jitter > 0
             if jitter > 0 { previousJitter = jitter }
