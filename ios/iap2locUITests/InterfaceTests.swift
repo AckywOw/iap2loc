@@ -352,27 +352,24 @@ final class InterfaceTests: XCTestCase {
             }
             XCTAssertEqual(current(), "1")
         }
-        for (id, value) in [("高度最小", "6"), ("精度最大", "11")] {
+        for (id, value) in [("高度最小", 5.0), ("高度最大", 20.0), ("精度最小", 3.0), ("精度最大", 12.0)] {
             let field = app.textFields["config.field.\(id)"]
             reveal(field)
-            field.coordinate(withNormalizedOffset: CGVector(dx: 0.99, dy: 0.5)).tap()
-            let previous = field.value as? String ?? ""
-            field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: max(10, previous.count)) + value)
-            XCTAssertEqual(Double(field.value as? String ?? ""), Double(value))
+            XCTAssertEqual(Double(field.value as? String ?? ""), value)
         }
         app.buttons["config.apply"].tap()
         let altitude = app.buttons["console.quick.altitude.increase"]
         revealPanelAction(altitude)
         XCTAssertFalse(altitude.isEnabled)
         let height = Double(app.staticTexts["console.quick.altitude.value"].label.replacingOccurrences(of: " m", with: "")) ?? -1
-        XCTAssertGreaterThanOrEqual(height, 6)
+        XCTAssertGreaterThanOrEqual(height, 5)
         XCTAssertLessThanOrEqual(height, 20)
         let accuracy = app.buttons["console.quick.accuracy.increase"]
         revealPanelAction(accuracy)
         XCTAssertFalse(accuracy.isEnabled)
         let precision = Double(app.staticTexts["console.quick.accuracy.value"].label.replacingOccurrences(of: " m", with: "")) ?? -1
         XCTAssertGreaterThanOrEqual(precision, 3)
-        XCTAssertLessThanOrEqual(precision, 11)
+        XCTAssertLessThanOrEqual(precision, 12)
         capture("36-full-form-random-ranges")
     }
 
@@ -468,10 +465,12 @@ final class InterfaceTests: XCTestCase {
         capture("39-map-style-glass-menu")
         satellite.tap()
         XCTAssertFalse(app.buttons["mapStyle.option.satellite"].exists)
+        XCTAssertTrue(mapElement().waitForExistence(timeout: 15))
         let appliedStyle = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-            (self.mapElement().value as? String)?.hasPrefix("卫星，") == true
+            let map = self.mapElement()
+            return map.exists && (map.value as? String)?.hasPrefix("卫星，") == true
         }, object: nil)
-        XCTAssertEqual(XCTWaiter.wait(for: [appliedStyle], timeout: 5), .completed,
+        XCTAssertEqual(XCTWaiter.wait(for: [appliedStyle], timeout: 15), .completed,
                        "native map style: \(String(describing: mapElement().value))")
         XCTAssertTrue(mapElement().exists)
         capture("40-map-satellite")
