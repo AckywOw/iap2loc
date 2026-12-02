@@ -89,7 +89,9 @@ jobs:
     needs: vectors
     # Split native ARM queues; macOS 26 carries the glass runtime, macOS 15 the legacy SE.
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 25
+    # Glass tests can finish near 25 minutes on a cold runner; allow result upload
+    # and simulator cleanup to complete without cancelling an otherwise green run.
+    timeout-minutes: ${{ matrix.device == 'glass' && 35 || 25 }}
     strategy:
       fail-fast: false
       matrix:
