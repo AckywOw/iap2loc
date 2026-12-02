@@ -65,7 +65,8 @@ struct PathQuickControls: View {
             Divider().overlay(AppTheme.separator)
             LocationQuickControls(model: model, previousRadius: $previousRadius,
                                   offsetEnabled: $offsetEnabled, showsOffset: false, showsRandomFields: false)
-            Text(model.locationStatus == .effective && model.locationState == .running
+            Text(model.pathMovementPaused && model.locationState == .running ? "移动已暂停，定位保持运行"
+                 : model.locationStatus == .effective && model.locationState == .running
                  ? String(format: "当前速度 %.1f km/h", model.target.resolvedPathSpeedMps * 3.6)
                  : "等待定位启动并生效后开始行走")
                 .font(.caption).foregroundStyle(AppTheme.secondary)

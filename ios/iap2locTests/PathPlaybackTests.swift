@@ -160,6 +160,22 @@ final class ConsoleStateTests: XCTestCase {
         }
     }
 
+    func testManualPathPauseDoesNotRequestAnAccessoryStop() throws {
+        try withModel { model in
+            model.setMode(.path)
+            model.addRoutePoint(latitude: 31, longitude: 121)
+            model.addRoutePoint(latitude: 31.01, longitude: 121.01)
+            let before = model.locationState
+            model.togglePathMovement()
+            XCTAssertTrue(model.pathMovementPaused)
+            XCTAssertFalse(model.shouldAdvancePath)
+            XCTAssertEqual(model.locationState, before)
+            model.togglePathMovement()
+            XCTAssertFalse(model.pathMovementPaused)
+            XCTAssertFalse(model.shouldAdvancePath, "resuming must still wait for an active effective location")
+        }
+    }
+
     func testSpeedProfilesRememberAdjustments() throws {
         try withModel { model in
             model.choosePathSpeedProfile(.walking)

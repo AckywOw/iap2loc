@@ -243,15 +243,20 @@ struct ControlPanel: View {
             .accessibilityIdentifier("console.busy")
 
         case .running:
-            Button { model.stopLocation() } label: {
-                Label("停止定位", systemImage: "stop.fill")
-                    .font(.headline)
-                    .foregroundStyle(AppTheme.onAccent)
-                    .frame(maxWidth: .infinity, minHeight: 32)
-            }
-            .locationActionStyle(destructive: true)
-            .accessibilityIdentifier("console.stop")
-            .buttonHint("停止定位") { model.showToast($0) }
+            if model.draft.mode == .path {
+                HStack(spacing: 10) {
+                    Button { model.togglePathMovement() } label: {
+                        Label(model.pathMovementPaused ? "继续移动" : "暂停移动",
+                              systemImage: model.pathMovementPaused ? "play.fill" : "pause.fill")
+                            .font(.headline).foregroundStyle(AppTheme.onAccent)
+                            .frame(maxWidth: .infinity, minHeight: 32)
+                    }
+                    .locationActionStyle()
+                    .accessibilityIdentifier("console.path.pause")
+                    .buttonHint("仅暂停路径前进，定位连接保持运行") { model.showToast($0) }
+                    stopButton
+                }
+            } else { stopButton }
 
         case .idle, .failed:
             Button {
@@ -271,6 +276,17 @@ struct ControlPanel: View {
             .accessibilityIdentifier("console.start")
             .buttonHint("启动定位，路径在系统采信后开始前进") { model.showToast($0) }
         }
+    }
+
+    private var stopButton: some View {
+        Button { model.stopLocation() } label: {
+            Label("停止定位", systemImage: "stop.fill")
+                .font(.headline).foregroundStyle(AppTheme.onAccent)
+                .frame(maxWidth: .infinity, minHeight: 32)
+        }
+        .locationActionStyle(destructive: true)
+        .accessibilityIdentifier("console.stop")
+        .buttonHint("停止定位并结束配件会话") { model.showToast($0) }
     }
 
     // MARK: - Expanded details

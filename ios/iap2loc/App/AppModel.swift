@@ -111,6 +111,7 @@ final class AppModel: ObservableObject {
     @Published var draft = TargetDraft()
     @Published var route: [RouteVertex] = []
     @Published var routeDirty = false
+    @Published private(set) var pathMovementPaused = false
     @Published var pathSpeedProfile: PathSpeedProfile = .walking
     private var pathSpeeds: [PathSpeedProfile: Double] = [.walking: 5, .driving: 60]
     private var pointTargetSelected = false
@@ -395,7 +396,7 @@ final class AppModel: ObservableObject {
         statusStore.update(LocationStatusInput(credentialsValid: identity.hasValidCredentials(),
                          authenticationRejected: authenticationRejected, connected: connected,
                          running: locationState == .running, fix: reporter.fix, connectionBeganAt: connectionBeganAt))
-        manager.target.setPathActive(targetSelected && accessory.isLocationDesired && locationState == .running && locationStatus == .effective)
+        manager.target.setPathActive(shouldAdvancePath)
         liveActivity.synchronize(statusStore.snapshot, desired: accessory.isLocationDesired,
                                  enabled: settings.liveActivities, foreground: sceneActive)
     }
@@ -409,12 +410,25 @@ final class AppModel: ObservableObject {
 
     // MARK: - Location lifecycle
 
+    var shouldAdvancePath: Bool {
+        draft.mode == .path && targetSelected && accessory.isLocationDesired &&
+            locationState == .running && locationStatus == .effective && !pathMovementPaused
+    }
+
+    func togglePathMovement() {
+        guard draft.mode == .path else { return }
+        pathMovementPaused.toggle()
+        manager.target.setPathActive(shouldAdvancePath)
+        showToast(pathMovementPaused ? "移动已暂停，定位保持运行" : "移动已继续；定位生效后前进")
+    }
+
     func startLocation() {
         guard draft.mode != .path || route.count >= 2 else { showToast("请至少选择两个路径点"); return }
         guard targetSelected else {
             showToast("请先在地图上选择目标位置")
             return
         }
+        pathMovementPaused = false
         authenticationRejected = false
         if endpointAvailable && reporter.status == .notDetermined { reporter.requestPermission() }
         connectionBeganAt = nil
