@@ -45,6 +45,7 @@ DEPENDENCIES = {
     "App/ReportedLocation.swift": MAP | GUIDE,
     "App/LocationReporter.swift": MAP | GUIDE,
     "Core/LocationTarget.swift": QUICK | MAP | PATH,
+    "Core/RoutePath.swift": PATH,
 }
 
 
