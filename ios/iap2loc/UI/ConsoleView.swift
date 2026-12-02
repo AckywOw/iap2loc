@@ -32,6 +32,11 @@ struct ConsoleView: View {
         ZStack {
             map
                 .ignoresSafeArea()
+            if showMapStyles {
+                Color.clear.contentShape(Rectangle()).ignoresSafeArea()
+                    .onTapGesture { showMapStyles = false }
+                    .accessibilityLabel("关闭地图样式菜单")
+            }
 
             GeometryReader { geometry in
               Group {
@@ -47,8 +52,7 @@ struct ConsoleView: View {
                             if landscapePanelVisible {
                                 HStack(spacing: 4) {
                                     landscapeHandle
-                                    panel(halfHeight: geometry.size.height - headerHeight - 16,
-                                          fullHeight: geometry.size.height - headerHeight - 16)
+                                    panel(fullHeight: geometry.size.height - headerHeight - 16)
                                         .frame(width: min(360, geometry.size.width * 0.47))
                                 }
                                 .frame(maxHeight: .infinity, alignment: .top)
@@ -58,20 +62,35 @@ struct ConsoleView: View {
                     }
                     .padding(.horizontal, 12).padding(.vertical, 6)
                 } else {
-                    VStack(spacing: typeSize.isAccessibilitySize ? 4 : 10) {
-                        header
-                        Spacer(minLength: 0)
-                        if panelSize != .full {
-                            HStack { Spacer(minLength: 0); mapButtons(horizontal: geometry.size.height < 650) }
+                    ZStack(alignment: .bottom) {
+                        VStack { header; Spacer(minLength: 0) }
+                        VStack(spacing: 10) {
+                            if panelSize != .full {
+                                HStack { Spacer(minLength: 0); mapButtons(horizontal: geometry.size.height < 650) }
+                                    .zIndex(10)
+                            }
+                            panel(fullHeight: max(180, geometry.size.height - headerHeight - 22))
                         }
-                        panel(halfHeight: max(220, min(geometry.size.height * 0.62, geometry.size.height - (geometry.size.height < 650 ? 260 : 340))),
-                              fullHeight: max(180, geometry.size.height - headerHeight - 22))
+                        .frame(maxHeight: .infinity, alignment: .bottom)
                     }
                     .padding(.horizontal, 12).padding(.vertical, 6)
                 }
               }
               .onAppear { mapViewport = geometry.frame(in: .global) }
               .onChange(of: geometry.frame(in: .global)) { mapViewport = $0 }
+              .overlay(alignment: .topLeading) {
+                  if showMapStyles, mapChromeRegions[.mapStyle] != nil {
+                      MapStyleOptions(selection: mapStyle) { style in
+                          mapStyle = style
+                          showMapStyles = false
+                          model.showToast("已切换为\(style.title)地图")
+                      }
+                      .frame(width: 220).fixedSize(horizontal: false, vertical: true)
+                      .mapChromeRegion(.mapMenu)
+                      .position(x: menuRect.midX - geometry.frame(in: .global).minX,
+                                y: menuRect.midY - geometry.frame(in: .global).minY)
+                  }
+              }
             }
         }
         .background(AppTheme.background)
@@ -112,14 +131,18 @@ struct ConsoleView: View {
             guard mode == .path else { return }
             withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.26)) { panelSize = .half }
         }
+        .onChange(of: panelSize) { if $0 == .full { showMapStyles = false } }
+        .onChange(of: showSearch) { if $0 { showMapStyles = false } }
+        .onChange(of: showConnection) { if $0 { showMapStyles = false } }
+        .onChange(of: showConfig) { if $0 { showMapStyles = false } }
         .onChange(of: model.routeEditingLocked) { locked in if locked { drawing = false } }
         .onChange(of: verticalSizeClass) { value in if value == .compact { landscapePanelVisible = false } }
     }
 
     private var headerHeight: CGFloat { mapChromeRegions[.header]?.height ?? 98 }
 
-    private func panel(halfHeight: CGFloat, fullHeight: CGFloat) -> some View {
-        ControlPanel(model: model, size: $panelSize, halfHeight: halfHeight, fullHeight: fullHeight,
+    private func panel(fullHeight: CGFloat) -> some View {
+        ControlPanel(model: model, size: $panelSize, fullHeight: fullHeight,
                      offsetEnabled: offsetEnabled,
                      onConfig: { showConfig = true }, onRoute: { showRoute = true },
                      onImportGPX: { showGPX = true },
@@ -227,6 +250,7 @@ struct ConsoleView: View {
                     if model.draft.mode == .path {
                         Group {
                         circleButton(drawing ? "checkmark" : "pencil.tip", label: drawing ? "结束手绘" : "手绘路径", identifier: "console.route.draw") {
+                            guard !model.routeEditingLocked else { model.showToast("请停止定位后再修改路径"); return }
                             drawing.toggle()
                             if drawing { panelSize = .minimum; model.showToast("拖动地图绘制路径，再次点击手绘按钮退出") }
                         }
@@ -236,7 +260,7 @@ struct ConsoleView: View {
                         circleButton("point.topleft.down.curvedto.point.bottomright.up", label: model.fittingRoute ? "正在贴合路网" : "贴合路网", identifier: "console.route.fit") { model.fitRouteToRoads() }
                             .disabled(model.fittingRoute)
                         circleButton("trash", label: "清除路径", identifier: "console.route.clear") { model.clearRoute() }
-                        }.disabled(model.routeEditingLocked)
+                        }
 
                     }
                 }
@@ -351,11 +375,18 @@ struct ConsoleView: View {
     }
 
     private var mapStyleButton: some View {
-        circleButton("map", label: "地图样式：\(mapStyle.title)", identifier: "console.mapStyle") { showMapStyles = true }
-            .background(MapStylePopover(isPresented: $showMapStyles, selection: mapStyle) { style in
-                mapStyle = style
-                model.showToast("已切换为\(style.title)地图")
-            }.allowsHitTesting(false))
+        circleButton("map", label: "地图样式：\(mapStyle.title)", identifier: "console.mapStyle") { showMapStyles.toggle() }
+            .mapChromeRegion(.mapStyle)
+    }
+
+    private var menuRect: CGRect {
+        guard let button = mapChromeRegions[.mapStyle], let viewport = mapViewport else { return .zero }
+        let menuHeight = mapChromeRegions[.mapMenu]?.height ?? 168
+        let left = button.minX - 230
+        let x = left >= viewport.minX + 12 ? left : min(viewport.maxX - 232, button.maxX + 10)
+        let top = (mapChromeRegions[.header]?.maxY ?? viewport.minY) + 8
+        let y = max(top, min(button.midY - menuHeight / 2, viewport.maxY - menuHeight - 8))
+        return CGRect(x: x, y: y, width: 220, height: menuHeight)
     }
 
     private var targetButton: some View {
@@ -379,7 +410,7 @@ struct ConsoleView: View {
     }
 }
 
-private enum MapChromeRegion: Hashable { case header, panel, mapControls, drawer }
+private enum MapChromeRegion: Hashable { case header, panel, mapControls, drawer, mapStyle, mapMenu }
 
 private struct MapChromePreference: PreferenceKey {
     static let defaultValue: [MapChromeRegion: CGRect] = [:]

@@ -281,6 +281,7 @@ struct SettingsView: View {
             Section {
                 Button(role: .destructive) { confirmDelete = true } label: {
                     Label("删除已导入的身份", systemImage: "trash")
+                        .foregroundStyle(AppTheme.error)
                 }
             } header: {
                 Text("移除材料")

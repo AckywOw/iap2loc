@@ -12,10 +12,10 @@ import urllib.request
 
 ROOT = Path(__file__).resolve().parents[2]
 TEST_FILE = "ios/iap2locUITests/InterfaceTests.swift"
-QUICK = {"testQuickParametersStayInSyncWithFullForm", "testQuickRandomRangesStayInSync",
+QUICK = {"testQuickParametersStayInSyncWithFullForm", "testAutomaticAccuracyAndManualAltitudeStayInSync", "testFullFormRandomRangesRemainAvailable",
          "testQuickRadiusSliderStaysInSync"}
 CONSOLE = {"testConsoleSelectionPathAndSearch", "testContinuousPanelDrag",
-           "testAccessibilityTextAndLandscape"}
+           "testAccessibilityTextAndLandscape", "testPointHalfPanelFollowsOffsetAndExpandsFromContent"}
 MAP = {"testOffsetRangeAtDifferentZoomLevels", "testConsoleSelectionPathAndSearch",
        "testSingleLocationTapKeepsTheSelectedCoordinate", "testUnavailableEndpointFeedback",
        "testAccessibilityTextAndLandscape"}

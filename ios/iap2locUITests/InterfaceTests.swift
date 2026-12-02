@@ -57,13 +57,17 @@ final class InterfaceTests: XCTestCase {
         XCTAssertTrue(app.buttons["appearance.light"].waitForExistence(timeout: 5))
     }
 
+    private func modeButton(_ title: String) -> XCUIElement {
+        app.buttons["console.mode.\(title == "单点" ? "point" : "path")"]
+    }
+
     private func expandPanel() {
         let handle = app.buttons["console.panel.toggle"]
         if handle.label == "展开控制面板" { handle.tap() }
     }
 
     private func revealPanelAction(_ element: XCUIElement) {
-        let mode = app.segmentedControls["console.mode"]
+        let mode = app.otherElements["console.mode"]
         if element.exists && !element.frame.isEmpty &&
             ((mode.exists && mode.frame.contains(element.frame)) || ["单点", "路径"].contains(element.label)) {
             XCTAssertTrue(element.isHittable, "the mode picker is pinned below the location action")
@@ -251,9 +255,9 @@ final class InterfaceTests: XCTestCase {
         let altitude = app.descendants(matching: .any).matching(identifier: "console.quick.altitude").firstMatch
         revealPanelAction(altitude)
         XCTAssertGreaterThanOrEqual(altitude.buttons.count, 2)
-        XCTAssertFalse(app.staticTexts["console.metric.accuracy"].exists)
+        XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "console.metric.accuracy").firstMatch.exists)
         XCTAssertFalse(app.staticTexts["纬度"].exists)
-        app.buttons["console.quick.altitude.decrease"].tap()
+        app.buttons["console.quick.altitude.increase"].tap()
         let config = app.buttons["console.config"]
         revealPanelAction(config)
         openSheet(config, expecting: app.textFields["config.field.海拔 m"])
@@ -298,55 +302,66 @@ final class InterfaceTests: XCTestCase {
         XCTAssertEqual(state(), desired, "the real random switch must reach the requested state")
     }
 
-    private func enableQuickRandom(_ id: String, expecting range: String) {
-        setQuickSwitch(id, enabled: true)
-        XCTAssertTrue(app.buttons[range].waitForExistence(timeout: 5))
-    }
-
-    func testQuickRandomRangesStayInSync() {
+    func testAutomaticAccuracyAndManualAltitudeStayInSync() {
         launch()
-        openAppearance()
-        app.buttons["appearance.dark"].tap()
-        app.tabBars.buttons["控制台"].tap()
         selectCoordinate()
-
-        XCTAssertFalse(app.staticTexts["Altitude"].exists)
-        XCTAssertFalse(app.staticTexts["Accuracy"].exists)
-        enableQuickRandom("console.quick.randomAltitude", expecting: "console.quick.altitudeMin.increase")
-        let altitudeMin = app.buttons["console.quick.altitudeMin.increase"]
-        revealPanelAction(altitudeMin)
-        altitudeMin.tap()
-        XCTAssertTrue(app.buttons["console.quick.altitude.increase"].exists)
-        XCTAssertFalse(app.buttons["console.quick.altitude.increase"].isEnabled)
-        let altitudeResult = Double(app.staticTexts["console.quick.altitude.value"].label.replacingOccurrences(of: " m", with: "")) ?? -1
-        XCTAssertGreaterThanOrEqual(altitudeResult, 6)
-        XCTAssertLessThanOrEqual(altitudeResult, 20)
-        capture("35-quick-altitude-range-dark")
-
-        enableQuickRandom("console.quick.randomAccuracy", expecting: "console.quick.accuracyMax.decrease")
-        let accuracyMax = app.buttons["console.quick.accuracyMax.decrease"]
-        revealPanelAction(accuracyMax)
-        accuracyMax.tap()
-        XCTAssertTrue(app.buttons["console.quick.accuracy.increase"].exists)
-        XCTAssertFalse(app.buttons["console.quick.accuracy.increase"].isEnabled)
-        let accuracyResult = Double(app.staticTexts["console.quick.accuracy.value"].label.replacingOccurrences(of: " m", with: "")) ?? -1
-        XCTAssertGreaterThanOrEqual(accuracyResult, 3)
-        XCTAssertLessThanOrEqual(accuracyResult, 11)
-        capture("36-quick-accuracy-range-dark")
+        let altitude = app.buttons["console.quick.altitude.decrease"]
+        revealPanelAction(altitude)
+        XCTAssertFalse(app.switches["console.quick.randomAltitude"].exists)
+        XCTAssertFalse(app.switches["console.quick.randomAccuracy"].exists)
+        altitude.tap()
+        XCTAssertEqual(app.staticTexts["console.quick.altitude.value"].label, "-1.0 m")
+        app.buttons["console.quick.altitude.increase"].tap()
+        XCTAssertEqual(app.staticTexts["console.quick.altitude.value"].label, "0.0 m")
+        let accuracy = app.buttons["console.quick.accuracy.increase"]
+        revealPanelAction(accuracy)
+        accuracy.tap()
+        XCTAssertEqual(app.staticTexts["console.quick.accuracy.value"].label, "1.0 m")
+        app.buttons["console.quick.accuracy.decrease"].tap()
+        XCTAssertEqual(app.staticTexts["console.quick.accuracy.value"].label, "自动")
+        accuracy.tap()
+        XCTAssertEqual(app.staticTexts["console.quick.accuracy.value"].label, "1.0 m")
+        capture("35-quick-automatic-parameters")
         let config = app.buttons["console.config"]
         revealPanelAction(config)
         openSheet(config, expecting: app.textFields["config.field.纬度"])
-        let altitudeField = app.textFields["config.field.高度最小"]
-        reveal(altitudeField)
-        XCTAssertEqual(Double(altitudeField.value as? String ?? ""), 6)
-        let accuracyField = app.textFields["config.field.精度最大"]
-        reveal(accuracyField)
-        XCTAssertEqual(Double(accuracyField.value as? String ?? ""), 11)
+        XCTAssertEqual(Double(app.textFields["config.field.精度 m"].value as? String ?? ""), 1)
+        XCTAssertEqual(Double(app.textFields["config.field.海拔 m"].value as? String ?? ""), 0)
         app.navigationBars.buttons["取消"].tap()
+    }
 
-        setQuickSwitch("console.quick.randomAltitude", enabled: false)
-        XCTAssertTrue(app.buttons["console.quick.altitude.increase"].isEnabled)
-        XCTAssertEqual(app.staticTexts["console.quick.altitude.value"].label, "0.0 m")
+    func testFullFormRandomRangesRemainAvailable() {
+        launch()
+        selectCoordinate()
+        let config = app.buttons["console.config"]
+        revealPanelAction(config)
+        openSheet(config, expecting: app.textFields["config.field.纬度"])
+        for title in ["随机高度", "随机精度"] {
+            let toggle = app.switches[title]
+            reveal(toggle)
+            toggle.tap()
+        }
+        for (id, value) in [("高度最小", "6"), ("精度最大", "11")] {
+            let field = app.textFields["config.field.\(id)"]
+            reveal(field)
+            field.tap()
+            let previous = field.value as? String ?? ""
+            field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: previous.count) + value)
+        }
+        app.buttons["config.apply"].tap()
+        let altitude = app.buttons["console.quick.altitude.increase"]
+        revealPanelAction(altitude)
+        XCTAssertFalse(altitude.isEnabled)
+        let height = Double(app.staticTexts["console.quick.altitude.value"].label.replacingOccurrences(of: " m", with: "")) ?? -1
+        XCTAssertGreaterThanOrEqual(height, 6)
+        XCTAssertLessThanOrEqual(height, 20)
+        let accuracy = app.buttons["console.quick.accuracy.increase"]
+        revealPanelAction(accuracy)
+        XCTAssertFalse(accuracy.isEnabled)
+        let precision = Double(app.staticTexts["console.quick.accuracy.value"].label.replacingOccurrences(of: " m", with: "")) ?? -1
+        XCTAssertGreaterThanOrEqual(precision, 3)
+        XCTAssertLessThanOrEqual(precision, 11)
+        capture("36-full-form-random-ranges")
     }
 
     func testQuickRadiusSliderStaysInSync() {
@@ -365,7 +380,8 @@ final class InterfaceTests: XCTestCase {
         let radius = Double(radiusLabel.replacingOccurrences(of: " m", with: "")) ?? 0
         XCTAssertGreaterThan(radius, 0)
         XCTAssertLessThanOrEqual(radius, 50)
-        setQuickSwitch("console.quick.randomAltitude", enabled: true)
+        revealPanelAction(app.buttons["console.quick.altitude.increase"])
+        app.buttons["console.quick.altitude.increase"].tap()
         XCTAssertEqual(app.staticTexts["console.target.coordinates"].label, selected)
         revealPanelAction(slider)
         slider.adjust(toNormalizedSliderPosition: 0)
@@ -437,7 +453,9 @@ final class InterfaceTests: XCTestCase {
             return !frame.isEmpty && !frame.isInfinite && satellite.isHittable
         }, object: nil)
         XCTAssertEqual(XCTWaiter.wait(for: [menuReady], timeout: 5), .completed)
+        capture("39-map-style-glass-menu")
         satellite.tap()
+        XCTAssertFalse(app.buttons["mapStyle.option.satellite"].exists)
         let appliedStyle = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
             (self.mapElement().value as? String)?.hasPrefix("卫星，") == true
         }, object: nil)
@@ -471,7 +489,7 @@ final class InterfaceTests: XCTestCase {
         launch()
         selectCoordinate()
         expandPanel()
-        let path = app.segmentedControls.buttons["路径"]
+        let path = modeButton("路径")
         revealPanelAction(path)
         path.tap()
         let pathToolbar = app.buttons["console.route.undo"]
@@ -481,6 +499,7 @@ final class InterfaceTests: XCTestCase {
         }
         XCTAssertTrue(pathToolbar.waitForExistence(timeout: 5), "path mode must be applied before adding map vertices")
         XCTAssertEqual(app.buttons["console.panel.toggle"].value as? String, "半屏")
+        XCTAssertFalse(app.segmentedControls["console.path.loop"].exists)
         XCTAssertLessThanOrEqual(app.sliders["console.path.progress"].frame.maxY, app.tabBars.firstMatch.frame.minY - 16)
         app.buttons["console.panel.toggle"].tap()
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.35, dy: 0.34)).tap()
@@ -532,7 +551,7 @@ final class InterfaceTests: XCTestCase {
     func testDrawingFavoritesAndModeRoundTrip() {
         launch()
         func chooseMode(_ title: String, pathMode: Bool) {
-            let segment = app.segmentedControls.buttons[title]
+            let segment = modeButton(title)
             revealPanelAction(segment)
             segment.tap()
             func applied() -> XCTNSPredicateExpectation {
@@ -606,7 +625,7 @@ final class InterfaceTests: XCTestCase {
         XCTAssertTrue(altitude.isEnabled)
         altitude.tap()
         XCTAssertFalse(app.buttons["console.start"].isEnabled)
-        let path = app.segmentedControls.buttons["路径"]
+        let path = modeButton("路径")
         revealPanelAction(path)
         path.tap()
         XCTAssertTrue(app.buttons["console.route.clear"].waitForExistence(timeout: 5))
@@ -645,7 +664,7 @@ final class InterfaceTests: XCTestCase {
 
         // Expand the panel and verify the second half of the card.
         expandPanel()
-        XCTAssertTrue(app.segmentedControls.buttons["单点"].waitForExistence(timeout: 5))
+        XCTAssertTrue(modeButton("单点").waitForExistence(timeout: 5))
         capture("02-console-expanded")
 
         // Search accepts coordinates as well as place names.
@@ -671,7 +690,7 @@ final class InterfaceTests: XCTestCase {
 
         // Path mode exposes its route entry points in the expanded panel.
         expandPanel()
-        let path = app.segmentedControls.buttons["路径"]
+        let path = modeButton("路径")
         XCTAssertTrue(path.waitForExistence(timeout: 5))
         revealPanelAction(path)
         path.tap()
@@ -836,6 +855,38 @@ final class InterfaceTests: XCTestCase {
         expanded.press(forDuration: 0.15, thenDragTo: expanded.withOffset(CGVector(dx: 0, dy: min(360, app.windows.firstMatch.frame.maxY - handle.frame.midY - 60))))
         XCTAssertEqual(handle.label, "展开控制面板")
 
+    }
+
+    func testPointHalfPanelFollowsOffsetAndExpandsFromContent() {
+        launch()
+        let panel = app.otherElements["console.panel"]
+        let bottom = panel.frame.maxY
+        let handle = app.buttons["console.panel.toggle"]
+        handle.tap()
+        XCTAssertEqual(handle.value as? String, "半屏")
+        XCTAssertEqual(panel.frame.maxY, bottom, accuracy: 2)
+        let closedTop = panel.frame.minY
+        let toggle = app.switches["console.quick.randomOffset"]
+        XCTAssertTrue(toggle.isHittable)
+        XCTAssertFalse(app.buttons["console.quick.altitude.increase"].exists)
+        XCTAssertFalse(app.buttons["console.config"].exists)
+        toggle.tap()
+        let slider = app.sliders["console.quick.jitter"]
+        XCTAssertTrue(slider.waitForExistence(timeout: 5))
+        XCTAssertLessThan(panel.frame.minY, closedTop)
+        XCTAssertEqual(panel.frame.maxY, bottom, accuracy: 2)
+        XCTAssertLessThanOrEqual(slider.frame.maxY, panel.frame.maxY - 10)
+        capture("46-point-half-offset")
+        let overview = app.descendants(matching: .any).matching(identifier: "console.point.overview").firstMatch
+        let origin = overview.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.2))
+        origin.press(forDuration: 0.15, thenDragTo: origin.withOffset(CGVector(dx: 0, dy: -120)))
+        let full = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            handle.value as? String == "全屏"
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [full], timeout: 5), .completed)
+        XCTAssertEqual(panel.frame.maxY, bottom, accuracy: 2)
+        XCTAssertTrue(app.buttons["console.quick.altitude.increase"].exists)
+        capture("47-point-full-from-content")
     }
 
     func testAppearancePersistence() {

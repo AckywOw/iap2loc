@@ -176,6 +176,7 @@ final class ConsoleStateTests: XCTestCase {
                 model.usePlace(Place(name: "Destination", address: "", latitude: 32, longitude: 122))
                 model.routeFromCurrentLocation(to: Place(name: "Destination", address: "", latitude: 32, longitude: 122))
                 XCTAssertFalse(model.closeRoute())
+                XCTAssertEqual(model.toast, "请停止定位后再修改路径")
                 XCTAssertEqual(model.route, vertices)
                 XCTAssertEqual(model.draft.mode, .path)
                 XCTAssertEqual(model.target.pathTravelledMeters, distance, accuracy: 0.01)
@@ -216,6 +217,34 @@ final class ConsoleStateTests: XCTestCase {
             XCTAssertTrue(model.targetSelected)
             XCTAssertEqual(model.targetName, "Original point")
             XCTAssertEqual(model.target.latitude, 31)
+        }
+    }
+
+    func testQuickAccuracyEntersAutomaticWithoutAnExtraDecimalStep() throws {
+        try withModel { model in
+            model.setQuickParameter(\.accuracy, value: 0.1)
+            model.adjustQuickValue(\.accuracy, increase: true)
+            XCTAssertEqual(model.draft.accuracy, "1.0")
+            model.adjustQuickValue(\.accuracy, increase: false)
+            XCTAssertTrue(model.accuracyIsAutomatic)
+            XCTAssertNil(model.target.resolvedAccuracy)
+            model.adjustQuickValue(\.accuracy, increase: true)
+            XCTAssertEqual(model.draft.accuracy, "1.0")
+            model.adjustQuickValue(\.accuracy, increase: true)
+            XCTAssertEqual(model.draft.accuracy, "2.0")
+            model.adjustQuickValue(\.accuracy, increase: false)
+            XCTAssertEqual(model.draft.accuracy, "1.0")
+            XCTAssertFalse(model.targetSelected)
+        }
+    }
+
+    func testManualAltitudeStillSupportsValuesBelowSeaLevel() throws {
+        try withModel { model in
+            model.setQuickParameter(\.altitude, value: -1)
+            model.adjustQuickValue(\.altitude, increase: false)
+            XCTAssertEqual(model.draft.altitude, "-2.0")
+            model.adjustQuickValue(\.altitude, increase: true)
+            XCTAssertEqual(model.target.resolvedAltitude, -1)
         }
     }
 

@@ -99,7 +99,7 @@ struct OnboardingView: View {
     private var pointPage: some View {
         pageScaffold(title: "使用单点模式", subtitle: "选择一个位置，让 iPhone 停留在你指定的地点。") {
             bullet("选择位置", detail: "轻点地图、搜索地点或选择收藏；爱心可保存常用坐标。", symbol: "mappin.and.ellipse")
-            bullet("调整定位", detail: "上拉控制台可调整随机偏移、海拔和精度；开启随机后可设置变化范围。", symbol: "slider.horizontal.3")
+            bullet("调整定位", detail: "半屏可调整随机偏移，上滑展开海拔与精度；精度降到最小后再次点减号可进入自动。", symbol: "slider.horizontal.3")
             bullet("启动与停止", detail: "点击「启动定位」开始，点击「停止定位」结束。左上角状态用于确认是否生效。", symbol: "play.fill")
             bullet("回到当前位置", detail: "定位箭头轻点只回中，双击才将当前位置选为目标；地图按钮可切换地图样式。", symbol: "location.fill")
         }

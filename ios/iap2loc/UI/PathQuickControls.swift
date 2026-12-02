@@ -66,9 +66,8 @@ struct PathQuickControls: View {
             AlignedSwitch("拟真模式", identifier: "console.path.realism", isOn: Binding(
                 get: { model.draft.pathRealism }, set: { model.setQuickFlag(\.pathRealism, value: $0) }))
                 .font(QuickControlType.label)
-            Divider().overlay(AppTheme.separator)
             LocationQuickControls(model: model, previousRadius: $previousRadius,
-                                  offsetEnabled: $offsetEnabled, showsOffset: false, showsRandomFields: false)
+                                  offsetEnabled: $offsetEnabled, showsOffset: false)
 
         }
         .onAppear {

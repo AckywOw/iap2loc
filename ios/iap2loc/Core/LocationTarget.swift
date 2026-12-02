@@ -50,6 +50,7 @@ struct TargetUpdate {
     var jitterAltitude: Bool?
     var altitudeMin: Double?
     var altitudeMax: Double?
+    var clearAccuracy = false
 }
 
 struct TargetState {
@@ -102,6 +103,8 @@ final class LocationTarget {
     private var accuracyMeters: Double?
     private var speedMetersPerSecond: Double?
     private var bearingDegrees: Double?
+    private var offsetAngle: Double?
+    private var offsetUnitDistance: Double?
     private var jitterMeters = 0.0
     private var jitterAccuracy = false
     private var accuracyMinMeters = 3.0
@@ -129,8 +132,8 @@ final class LocationTarget {
     private var pathAnchorMeters = 0.0
     private var pathAnchorSeconds = 0.0
 
-    // Rolled once per target change, then reused by every fix. A point that keeps re-rolling
-    // every second looks like a broken GPS, not like a real one.
+    // A point session reuses one offset vector. Coordinates/radius can move or resize it,
+    // while unrelated parameter edits and outgoing fixes never choose a new random vector.
     private var resolvedLatitude: Double
     private var resolvedLongitude: Double
     private var resolvedAccuracyMeters: Double?
@@ -220,7 +223,8 @@ final class LocationTarget {
         if let value = update.latitude, value.isFinite { latitude = Geo.normalizeLatitude(value) }
         if let value = update.longitude, value.isFinite { longitude = Geo.normalizeLongitude(value) }
         if let value = update.altitude { altitudeMeters = value }
-        if let value = update.accuracy { accuracyMeters = value }
+        if update.clearAccuracy { accuracyMeters = nil }
+        else if let value = update.accuracy { accuracyMeters = value }
         if let value = update.speed { speedMetersPerSecond = value }
         if let value = update.bearing { bearingDegrees = value }
         if let value = update.jitterMeters { jitterMeters = max(0, value) }
@@ -259,6 +263,15 @@ final class LocationTarget {
             if !jitterAccuracy && accuracyMeters != oldAccuracy { resolvedAccuracyMeters = accuracyMeters }
             if !jitterAltitude && altitudeMeters != oldAltitude { resolvedAltitudeMeters = altitudeMeters }
         }
+    }
+
+    /// A user-started point session gets one fresh offset; edits reuse its direction and radius fraction.
+    func rerollPointOffset() {
+        gate.lock(); defer { gate.unlock() }
+        guard mode == .point else { return }
+        offsetAngle = nil
+        offsetUnitDistance = nil
+        resolve()
     }
 
     func snapshot() -> TargetState {
@@ -420,7 +433,7 @@ final class LocationTarget {
         realismTicks = ticks
     }
 
-    /// One roll per target change: a fixed offset, accuracy and altitude for the whole stop.
+    /// Resolve the stored offset vector and any explicitly enabled random parameter ranges.
     private func resolve() {
         resolvedLatitude = latitude
         resolvedLongitude = longitude
@@ -429,8 +442,10 @@ final class LocationTarget {
 
         if jitterMeters > 0 {
             // Uniform inside a disc, so the offset is not biased towards the centre.
-            let angle = random() * Double.pi * 2
-            let distance = sqrt(random()) * jitterMeters
+            if offsetAngle == nil { offsetAngle = random() * Double.pi * 2 }
+            if offsetUnitDistance == nil { offsetUnitDistance = sqrt(random()) }
+            let angle = offsetAngle ?? 0
+            let distance = (offsetUnitDistance ?? 0) * jitterMeters
             let shifted = Geo.normalize(Geo.offset(GeoPoint(latitude, longitude), distance: distance, angle: angle))
             resolvedLatitude = shifted.latitude
             resolvedLongitude = shifted.longitude

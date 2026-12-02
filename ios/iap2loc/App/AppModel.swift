@@ -71,7 +71,7 @@ struct TargetDraft {
         mode = state.mode
         latitude = String(format: "%.6f", state.latitude)
         longitude = String(format: "%.6f", state.longitude)
-        altitude = state.altitude.map { String(format: "%.1f", $0) } ?? ""
+        altitude = state.altitude.map { String(format: "%.1f", $0) } ?? "0.0"
         accuracy = state.accuracy.map { String(format: "%.1f", $0) } ?? ""
         speed = state.speed.map { String(format: "%.2f", $0) } ?? ""
         bearing = state.bearing.map { String(format: "%.1f", $0) } ?? ""
@@ -174,7 +174,7 @@ final class AppModel: ObservableObject {
         draft.mode == .path && (accessory.isLocationDesired || (pathSessionStarted && locationState == .stopping))
     }
     @discardableResult private func allowRouteEditing() -> Bool {
-        guard !routeEditingLocked else { showToast("请先停止定位再修改路径"); return false }
+        guard !routeEditingLocked else { showToast("请停止定位后再修改路径"); return false }
         return true
     }
 
@@ -452,6 +452,7 @@ final class AppModel: ObservableObject {
     }
 
     func startLocation() {
+        guard !accessory.isLocationDesired else { return }
         guard draft.mode != .path || route.count >= 2 else { showToast("请至少选择两个路径点"); return }
         guard targetSelected else {
             showToast("请先在地图上选择目标位置")
@@ -463,6 +464,7 @@ final class AppModel: ObservableObject {
         connectionBeganAt = nil
         wasConnected = false
         invalidateRouteRequest()
+        if draft.mode == .point { manager.target.rerollPointOffset(); target = manager.target.snapshot() }
         accessory.startLocation(rate: draft.rate)
         pathSessionStarted = draft.mode == .path && accessory.isLocationDesired
         updateLocationStatus()
@@ -480,7 +482,12 @@ final class AppModel: ObservableObject {
         guard draft.mode != .path || route.count >= 2 else { showToast("请至少选择两个路径点"); return }
         guard targetSelected else { showToast("请先在地图上选择目标位置"); return }
         authenticationRejected = false
+        invalidateRouteRequest()
+        if draft.mode == .point && !accessory.isLocationDesired {
+            manager.target.rerollPointOffset(); target = manager.target.snapshot()
+        }
         accessory.retryNow(rate: draft.rate)
+        pathSessionStarted = draft.mode == .path && accessory.isLocationDesired
         updateLocationStatus()
         liveActivity.begin(statusStore.snapshot, desired: accessory.isLocationDesired, enabled: settings.liveActivities, foreground: sceneActive)
         refreshLater()
@@ -530,8 +537,9 @@ final class AppModel: ObservableObject {
         let point = GeoPoint(latitude, longitude)
         update.latitude = point.latitude
         update.longitude = point.longitude
-        update.altitude = optional(draft.altitude)
+        update.altitude = optional(draft.altitude) ?? 0
         update.accuracy = optional(draft.accuracy)
+        update.clearAccuracy = accuracyIsAutomatic
         update.speed = optional(draft.speed)
         update.bearing = optional(draft.bearing)
         update.jitterMeters = optional(draft.jitter) ?? 0
@@ -665,6 +673,34 @@ final class AppModel: ObservableObject {
         awaitingDeviceCamera = false
         mapCameraCenter = center
         mapRecenterToken += 1
+    }
+
+    var accuracyIsAutomatic: Bool { (Double(draft.accuracy) ?? 0) <= 0 }
+    var altitudeDisplay: String {
+        String(format: "%.1f m", target.resolvedAltitude ?? Double(draft.altitude) ?? 0)
+    }
+    var accuracyDisplay: String {
+        if accuracyIsAutomatic && !target.jitterAccuracy { return "自动" }
+        return target.resolvedAccuracy.map { String(format: "%.1f m", $0) } ?? "—"
+    }
+
+    func adjustQuickValue(_ key: WritableKeyPath<TargetDraft, String>, increase: Bool) {
+        if key == \TargetDraft.altitude {
+            setQuickParameter(key, value: (Double(draft.altitude) ?? 0) + (increase ? 1 : -1))
+            return
+        }
+        let minimum = 1.0
+        let current = Double(draft[keyPath: key])
+        let automatic = current == nil || (key == \TargetDraft.accuracy && (current ?? 0) <= 0)
+        if !increase && (automatic || (current ?? minimum) <= minimum) {
+            draft[keyPath: key] = ""
+        } else if automatic {
+            draft[keyPath: key] = String(format: "%.1f", minimum)
+        } else {
+            let stepped = increase ? floor((current ?? minimum) + 1e-8) + 1 : ceil((current ?? minimum) - 1e-8) - 1
+            draft[keyPath: key] = String(format: "%.1f", max(minimum, stepped))
+        }
+        applyDraft(quiet: true)
     }
 
     func setQuickParameter(_ key: WritableKeyPath<TargetDraft, String>, value: Double) {

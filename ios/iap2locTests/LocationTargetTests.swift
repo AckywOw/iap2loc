@@ -26,6 +26,45 @@ final class LocationTargetTests: XCTestCase {
         }
     }
 
+    func testPointOffsetUsesOneRandomVectorPerExplicitStart() {
+        var draws = 0
+        let target = LocationTarget(latitude: 31, longitude: 121, clock: { 0 }, random: {
+            draws += 1
+            return Double(draws % 8 + 1) / 10
+        })
+        target.apply(TargetUpdate(jitterMeters: 50))
+        target.rerollPointOffset()
+        XCTAssertEqual(draws, 4)
+        let first = target.next()
+        target.apply(TargetUpdate(altitude: 25, accuracy: 8))
+        XCTAssertEqual(draws, 4)
+        XCTAssertEqual(target.next().latitude, first.latitude)
+        XCTAssertEqual(target.next().longitude, first.longitude)
+        target.apply(TargetUpdate(jitterMeters: 30))
+        XCTAssertEqual(draws, 4, "radius edits resize the same vector without choosing another location")
+        let resized = target.next()
+        let origin = GeoPoint(31, 121)
+        XCTAssertEqual(Geo.distance(origin, GeoPoint(resized.latitude, resized.longitude)) /
+                       Geo.distance(origin, GeoPoint(first.latitude, first.longitude)), 0.6, accuracy: 0.001)
+        target.rerollPointOffset()
+        XCTAssertEqual(draws, 6)
+        let second = target.next()
+        XCTAssertNotEqual(second.latitude, resized.latitude)
+        XCTAssertLessThanOrEqual(Geo.distance(origin, GeoPoint(second.latitude, second.longitude)), 30.01)
+        XCTAssertEqual(target.next().latitude, second.latitude)
+        XCTAssertEqual(target.snapshot().latitude, 31)
+        XCTAssertEqual(target.snapshot().longitude, 121)
+    }
+
+    func testAutomaticAccuracyCanClearAPreviouslyFixedValue() {
+        let target = LocationTarget(latitude: 31, longitude: 121)
+        target.apply(TargetUpdate(accuracy: 42))
+        XCTAssertEqual(target.next().accuracyMeters, 42)
+        target.apply(TargetUpdate(clearAccuracy: true))
+        XCTAssertNil(target.snapshot().accuracy)
+        XCTAssertNil(target.next().accuracyMeters)
+    }
+
     func testJitterIsRolledOncePerChange() {
         let target = LocationTarget(latitude: 10, longitude: 20, clock: { 0 }, random: { 0.5 })
         target.apply(TargetUpdate(
