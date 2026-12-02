@@ -160,7 +160,7 @@ final class ConsoleStateTests: XCTestCase {
             let distance = model.target.pathTravelledMeters
             model.startLocation()
             XCTAssertTrue(model.routeEditingLocked, "lock starts before the first streaming packet")
-            func attemptEdits() {
+            @MainActor func attemptEdits() {
                 model.addRoutePoint(fromMap: 32, longitude: 122)
                 model.addDrawnRoute([.init(latitude: 32, longitude: 122), .init(latitude: 33, longitude: 123)])
                 model.removeRoutePoint(at: 0)
