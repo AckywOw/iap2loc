@@ -50,13 +50,6 @@ final class InterfaceTests: XCTestCase {
         // Native scene restoration may reopen the previous destination after a relaunch.
         let option = app.buttons["appearance.light"]
         if !option.exists || !option.isHittable {
-            // iOS can restore another Settings destination (for example config transfer).
-            for _ in 0..<4 {
-                if app.buttons["settings.appearance"].exists { break }
-                let back = app.navigationBars.buttons.firstMatch
-                if !back.exists { break }
-                back.tap()
-            }
             let link = app.buttons["settings.appearance"]
             reveal(link)
             link.tap()
@@ -435,6 +428,12 @@ final class InterfaceTests: XCTestCase {
         let path = app.segmentedControls.buttons["路径"]
         revealPanelAction(path)
         path.tap()
+        let pathToolbar = app.buttons["console.route.undo"]
+        if !pathToolbar.waitForExistence(timeout: 3) {
+            revealPanelAction(path)
+            path.tap()
+        }
+        XCTAssertTrue(pathToolbar.waitForExistence(timeout: 5), "path mode must be applied before adding map vertices")
         app.buttons["console.panel.toggle"].tap()
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.35, dy: 0.34)).tap()
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.65, dy: 0.37)).tap()
