@@ -337,23 +337,18 @@ final class InterfaceTests: XCTestCase {
         let config = app.buttons["console.config"]
         revealPanelAction(config)
         openSheet(config, expecting: app.textFields["config.field.纬度"])
-        for title in ["随机高度", "随机精度"] {
+        for (title, range) in [("随机精度", "精度最小"), ("随机高度", "高度最小")] {
             let toggle = app.switches[title]
             reveal(toggle)
-            func current() -> String? {
-                toggle.value as? String
-            }
-            for attempt in 0..<2 {
-                if current() == "1" { break }
-                if attempt == 0 { toggle.tap() }
-                else {
-                    let frame = toggle.frame
-                    app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: frame.maxX - 50, dy: frame.midY)).tap()
-                }
-                _ = XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in current() == "1" }, object: nil)], timeout: 2)
-            }
-            if current() != "1" { print(toggle.debugDescription); capture("form-random-toggle-failed") }
-            XCTAssertEqual(current(), "1")
+            let native = toggle.children(matching: .switch).firstMatch
+            let frame = native.exists ? native.frame : toggle.frame
+            let origin = app.coordinate(withNormalizedOffset: .zero)
+                .withOffset(CGVector(dx: native.exists ? frame.minX + frame.width * 0.2 : frame.maxX - 60, dy: frame.midY))
+            let end = app.coordinate(withNormalizedOffset: .zero)
+                .withOffset(CGVector(dx: native.exists ? frame.minX + frame.width * 0.8 : frame.maxX - 20, dy: frame.midY))
+            origin.press(forDuration: 0.1, thenDragTo: end)
+            let field = app.textFields["config.field.\(range)"]
+            XCTAssertTrue(field.waitForExistence(timeout: 5), "enabling the native switch must reveal its range fields")
         }
         for (id, value) in [("高度最小", 5.0), ("高度最大", 20.0), ("精度最小", 3.0), ("精度最大", 12.0)] {
             let field = app.textFields["config.field.\(id)"]
