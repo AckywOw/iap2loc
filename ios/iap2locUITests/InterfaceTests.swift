@@ -355,9 +355,10 @@ final class InterfaceTests: XCTestCase {
         for (id, value) in [("高度最小", "6"), ("精度最大", "11")] {
             let field = app.textFields["config.field.\(id)"]
             reveal(field)
-            field.tap()
+            field.coordinate(withNormalizedOffset: CGVector(dx: 0.99, dy: 0.5)).tap()
             let previous = field.value as? String ?? ""
-            field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: previous.count) + value)
+            field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: max(10, previous.count)) + value)
+            XCTAssertEqual(Double(field.value as? String ?? ""), Double(value))
         }
         app.buttons["config.apply"].tap()
         let altitude = app.buttons["console.quick.altitude.increase"]
