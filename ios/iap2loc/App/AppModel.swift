@@ -2,6 +2,7 @@ import Foundation
 import Combine
 import CoreLocation
 import UIKit
+import MapKit
 
 struct SessionSnapshot: Identifiable {
     var id: String
@@ -61,6 +62,7 @@ struct TargetDraft {
     var rate = 250
     var pathSpeedKmh = "5"
     var pathLoop = true
+    var speedJitterKmh = "0"
 
     init() {}
 
@@ -84,6 +86,7 @@ struct TargetDraft {
         self.rate = rate
         pathSpeedKmh = String(format: "%.1f", state.pathSpeedMps * 3.6)
         pathLoop = state.pathLoop
+        speedJitterKmh = String(format: "%.1f", state.pathSpeedJitterMps * 3.6)
     }
 }
 
@@ -108,6 +111,9 @@ final class AppModel: ObservableObject {
     @Published var draft = TargetDraft()
     @Published var route: [RouteVertex] = []
     @Published var routeDirty = false
+    @Published private(set) var fittingRoute = false
+    private var directions: MKDirections?
+    private var routeRequest = UUID()
     @Published var target: TargetState
     @Published var sessions: [SessionSnapshot] = []
     @Published var favorites: [Favorite] = []
@@ -137,6 +143,7 @@ final class AppModel: ObservableObject {
 
     private var refreshTimer: Timer?
     private var toastWork: DispatchWorkItem?
+    private var pendingFavoriteRemoval: (id: String, date: Date)?
     private var homeApplied = false
     private var userMovedTarget = false
     private var awaitingDeviceLocation = false
@@ -242,11 +249,11 @@ final class AppModel: ObservableObject {
         return fix.producedByAccessory == true ? "系统定位来自配件" : "系统定位来源不是配件"
     }
 
-    init() {
-        let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
+    init(documentsDirectory: URL? = nil, appSettings: AppSettings? = nil, startServices: Bool = true) {
+        let documents = documentsDirectory ?? FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
             ?? URL(fileURLWithPath: NSHomeDirectory())
 
-        let settings = AppSettings()
+        let settings = appSettings ?? AppSettings()
         let config = AppConfig.load(documents.appendingPathComponent("iap2loc.json"))
         let identity = IdentityStore(directory: documents.appendingPathComponent("identity", isDirectory: true))
 
@@ -315,13 +322,15 @@ final class AppModel: ObservableObject {
         showOnboarding = !settings.onboardingDone
 
         // Resolve the private client off the main thread: sharedClient opens the XPC connection.
-        DispatchQueue.global(qos: .utility).async { VirtualAccessory.warmUp() }
-        loadEndpointDiagnostics()
+        if startServices {
+            DispatchQueue.global(qos: .utility).async { VirtualAccessory.warmUp() }
+            loadEndpointDiagnostics()
+        }
 
         Log.info("iap2loc iOS \(Self.version) 启动")
         Log.info("虚拟配件端点：\(endpointAvailable ? "可用" : "不可用（\(VirtualAccessory.loadError ?? "未知原因")）")")
         updateLocationStatus()
-        startRefresh()
+        if startServices { startRefresh() }
 
     }
 
@@ -360,17 +369,13 @@ final class AppModel: ObservableObject {
             showToast(detail)
         }
 
-        // Start at the phone's own position, the way the Android build does, until the user moves it.
+        // The first fix positions the camera only; selecting a target is always explicit.
         if !homeApplied, !userMovedTarget, let fix = reportedLocation {
             let location = CLLocation(latitude: fix.latitude, longitude: fix.longitude)
             homeApplied = true
             let home = MapDatum.wgs(fromDevice: location)
-            draft.latitude = String(format: "%.6f", home.latitude)
-            draft.longitude = String(format: "%.6f", home.longitude)
-            applyDraft(quiet: true)
-            targetName = "当前位置"
-            targetSelected = true
-            recenterOnTarget()
+            mapCameraCenter = mapDatum.map(home)
+            mapRecenterToken += 1
         }
 
         accessory.refresh(snapshots: sessions)
@@ -387,6 +392,7 @@ final class AppModel: ObservableObject {
         statusStore.update(LocationStatusInput(credentialsValid: identity.hasValidCredentials(),
                          authenticationRejected: authenticationRejected, connected: connected,
                          running: locationState == .running, fix: reporter.fix, connectionBeganAt: connectionBeganAt))
+        manager.target.setPathActive(targetSelected && accessory.isLocationDesired && locationState == .running && locationStatus == .effective)
         liveActivity.synchronize(statusStore.snapshot, desired: accessory.isLocationDesired,
                                  enabled: settings.liveActivities, foreground: sceneActive)
     }
@@ -401,6 +407,7 @@ final class AppModel: ObservableObject {
     // MARK: - Location lifecycle
 
     func startLocation() {
+        guard draft.mode != .path || route.count >= 2 else { showToast("请至少选择两个路径点"); return }
         guard targetSelected else {
             showToast("请先在地图上选择目标位置")
             return
@@ -422,6 +429,7 @@ final class AppModel: ObservableObject {
     }
 
     func retryAccessory() {
+        guard draft.mode != .path || route.count >= 2 else { showToast("请至少选择两个路径点"); return }
         guard targetSelected else { showToast("请先在地图上选择目标位置"); return }
         authenticationRejected = false
         accessory.retryNow(rate: draft.rate)
@@ -489,6 +497,7 @@ final class AppModel: ObservableObject {
         update.altitudeMax = optional(draft.altitudeMax) ?? 20
         update.pathSpeedMps = (optional(draft.pathSpeedKmh) ?? 5) / 3.6
         update.pathLoop = draft.pathLoop
+        update.pathSpeedJitterMps = max(0, optional(draft.speedJitterKmh) ?? 0) / 3.6
         if routeDirty { update.route = route }
 
         if target.latitude != latitude || target.longitude != longitude || target.mode != draft.mode {
@@ -496,6 +505,7 @@ final class AppModel: ObservableObject {
         }
         manager.applyTarget(update, rate: draft.rate)
         routeDirty = false
+        manager.target.setPathActive(targetSelected && accessory.isLocationDesired && locationState == .running && locationStatus == .effective)
 
         target = manager.target.snapshot()
         if draft.mode == .point { userMovedTarget = true }
@@ -520,6 +530,7 @@ final class AppModel: ObservableObject {
 
     /// Used by the map, favorites and place search: everything applies immediately.
     func setPoint(latitude: Double, longitude: Double, altitude: Double? = nil, name: String? = nil) {
+        invalidateRouteRequest()
         mapTargetSelection = nil
         awaitingDeviceCamera = false
         mapCameraCenter = nil
@@ -541,6 +552,7 @@ final class AppModel: ObservableObject {
         targetSelected = false
         targetName = nil
         mapTargetSelection = nil
+        if draft.mode == .path { clearRoute() }
         updateLocationStatus()
         Log.info("已清除目标位置")
     }
@@ -606,6 +618,7 @@ final class AppModel: ObservableObject {
     }
 
     func setMode(_ mode: TargetMode) {
+        if mode != draft.mode { invalidateRouteRequest() }
         draft.mode = mode
         if mode == .path && route.isEmpty && targetSelected {
             route = [RouteVertex(GeoPoint(target.latitude, target.longitude))]
@@ -618,6 +631,7 @@ final class AppModel: ObservableObject {
     // MARK: - Route
 
     func addRoutePoint(latitude: Double, longitude: Double) {
+        invalidateRouteRequest()
         route.append(RouteVertex(GeoPoint(latitude, longitude)))
         if route.count > LocationTarget.maxRoutePoints {
             route.removeFirst()
@@ -633,16 +647,22 @@ final class AppModel: ObservableObject {
     }
 
     func removeRoutePoint(at index: Int) {
+        invalidateRouteRequest()
         guard route.indices.contains(index) else { return }
         route.remove(at: index)
         mapRouteSelections = Dictionary(uniqueKeysWithValues: mapRouteSelections.compactMap {
             $0.key == index ? nil : ($0.key > index ? $0.key - 1 : $0.key, $0.value)
         })
         routeDirty = true
+        if route.isEmpty { targetSelected = false; accessory.stopLocation() }
         applyDraft(quiet: true)
     }
 
     func clearRoute() {
+        invalidateRouteRequest()
+        accessory.stopLocation()
+        targetSelected = false
+        targetName = nil
         route.removeAll()
         mapRouteSelections.removeAll()
         routeDirty = true
@@ -650,6 +670,7 @@ final class AppModel: ObservableObject {
     }
 
     func importGPX(_ url: URL) {
+        invalidateRouteRequest()
         do {
             let vertices = try GPX.parse(url: url)
             route = vertices
@@ -669,14 +690,127 @@ final class AppModel: ObservableObject {
     }
 
     func undoRoutePoint() {
+        invalidateRouteRequest()
         guard !route.isEmpty else { return }
         mapRouteSelections.removeValue(forKey: route.count - 1)
         route.removeLast()
         routeDirty = true
+        if route.isEmpty { targetSelected = false; accessory.stopLocation() }
         applyDraft(quiet: true)
     }
 
+    func useConstantRouteSpeed() {
+        invalidateRouteRequest()
+        route = route.map { RouteVertex($0.point) }
+        routeDirty = true
+        applyDraft(quiet: true)
+    }
+
+    func closeRoute() {
+        guard route.count >= 3, let first = route.first,
+              route.last?.point != first.point else { return }
+        addRoutePoint(latitude: first.point.latitude, longitude: first.point.longitude)
+        showToast("路径已闭合")
+    }
+
+    private func invalidateRouteRequest() {
+        routeRequest = UUID()
+        directions?.cancel()
+        directions = nil
+        fittingRoute = false
+    }
+
+    func fitRouteToRoads() {
+        guard route.count >= 2, let first = route.first, let last = route.last else {
+            showToast("请先选择起点和终点"); return
+        }
+        let closed = Geo.distance(first.point, last.point) <= 1
+        let waypoints = closed && route.count >= 3
+            ? [first.point, route[(route.count - 1) / 2].point, last.point] : [first.point, last.point]
+        invalidateRouteRequest()
+        let revision = routeRequest
+        let datum = mapDatum
+        let walking = (Double(draft.pathSpeedKmh) ?? 5) <= 10
+        fittingRoute = true
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            do {
+                var coordinates: [CLLocationCoordinate2D] = []
+                for (start, end) in zip(waypoints, waypoints.dropFirst()) {
+                    guard self.routeRequest == revision, self.draft.mode == .path else { return }
+                    let request = MKDirections.Request()
+                    request.source = MKMapItem(placemark: MKPlacemark(coordinate: datum.map(start)))
+                    request.destination = MKMapItem(placemark: MKPlacemark(coordinate: datum.map(end)))
+                    request.transportType = walking ? .walking : .automobile
+                    let operation = MKDirections(request: request)
+                    self.directions = operation
+                    let response = try await operation.calculate()
+                    guard let polyline = response.routes.first?.polyline else {
+                        throw NSError(domain: "iap2loc.route", code: 1,
+                                      userInfo: [NSLocalizedDescriptionKey: "未找到可用导航路径"])
+                    }
+                    var leg = [CLLocationCoordinate2D](repeating: CLLocationCoordinate2D(), count: polyline.pointCount)
+                    polyline.getCoordinates(&leg, range: NSRange(location: 0, length: leg.count))
+                    coordinates.append(contentsOf: coordinates.isEmpty ? leg[...] : leg.dropFirst())
+                }
+                guard self.routeRequest == revision else { return }
+                self.fittingRoute = false
+                self.directions = nil
+                guard datum == self.mapDatum else { self.showToast("地图坐标已更新，请重新贴合路网"); return }
+                guard coordinates.count >= 2, coordinates.count <= LocationTarget.maxRoutePoints else {
+                    self.showToast("导航路径点数超出支持范围"); return
+                }
+                self.route = coordinates.map { RouteVertex(datum.wgs(fromMap: $0)) }
+                self.mapRouteSelections.removeAll()
+                self.routeDirty = true
+                self.targetSelected = true
+                self.applyDraft(quiet: true)
+                self.showToast("已贴合路网")
+            } catch {
+                guard self.routeRequest == revision else { return }
+                self.fittingRoute = false
+                self.directions = nil
+                self.showToast(error.localizedDescription)
+            }
+        }
+    }
+
     // MARK: - Favorites
+
+    var currentFavorite: Favorite? {
+        guard targetSelected, draft.mode == .point else { return nil }
+        let point = GeoPoint(target.latitude, target.longitude)
+        return favorites.first { Geo.distance($0.coordinate, point) < 1 }
+    }
+    private var favoriteRemovalWindow: TimeInterval { 4 }
+
+    func requestFavoriteRemoval() {
+        guard let favorite = currentFavorite else { return }
+        if let pending = pendingFavoriteRemoval, pending.id == favorite.id,
+           Date().timeIntervalSince(pending.date) <= favoriteRemovalWindow {
+            removeFavorite(favorite.id)
+            pendingFavoriteRemoval = nil
+            showToast("已取消收藏")
+        } else {
+            pendingFavoriteRemoval = (favorite.id, Date())
+            showToast("再点一次取消收藏")
+        }
+    }
+
+    func configurationDidChange() {
+        favorites = config.favoritesSnapshot
+        accessory.restartAfterIdentityChange()
+        objectWillChange.send()
+        showToast("已导入配置，共 \(favorites.count) 个收藏位置")
+    }
+
+    func importConfiguration(_ url: URL) throws {
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        try config.importData(Data(contentsOf: url))
+        configurationDidChange()
+    }
+
 
     func addFavorite(name: String) {
         guard let latitude = Double(draft.latitude), let longitude = Double(draft.longitude) else {

@@ -54,6 +54,13 @@ struct SettingsView: View {
                     .accessibilityIdentifier("settings.runtime")
                 }
 
+                Section("配置") {
+                    NavigationLink { ConfigTransferView(model: model) } label: {
+                        SettingsLinkLabel(title: "配置文件", detail: "导入或导出桌面版兼容 JSON", symbol: "doc.badge.gearshape")
+                    }
+                    .accessibilityIdentifier("settings.config")
+                }
+
                 Section("外观") {
                     NavigationLink {
                         AppearanceSettings(settings: model.settings)

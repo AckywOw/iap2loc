@@ -3,11 +3,25 @@ import MapKit
 
 /// MKMapView wrapped for SwiftUI: tap to pick, long-press to delete a route vertex, and a polyline
 /// for path mode. The newer SwiftUI Map API cannot report arbitrary taps on iOS 16.
+enum ConsoleMapStyle: String, CaseIterable, Identifiable {
+    case standard, satellite, hybrid
+    var id: Self { self }
+    var title: String { switch self { case .standard: return "标准"; case .satellite: return "卫星"; case .hybrid: return "混合" } }
+    var configuration: MKMapConfiguration {
+        switch self {
+        case .standard: return MKStandardMapConfiguration(elevationStyle: .flat, emphasisStyle: .muted)
+        case .satellite: return MKImageryMapConfiguration()
+        case .hybrid: return MKHybridMapConfiguration()
+        }
+    }
+}
+
 struct MapPicker: UIViewRepresentable {
     @Environment(\.colorScheme) private var colorScheme
     var target: CLLocationCoordinate2D
     var route: [CLLocationCoordinate2D]
     var mode: TargetMode
+    var style: ConsoleMapStyle = .standard
     /// False after the user clears the target: keep the camera, hide the pin.
     var showsTarget = true
     var showsSystemLocation = false
@@ -21,6 +35,7 @@ struct MapPicker: UIViewRepresentable {
     var allowsSelection = true
     var selectionBounds: CGRect?
     var excludedRegions: [CGRect] = []
+    var onCloseRoute: (() -> Void)? = nil
     var onTap: (CLLocationCoordinate2D) -> Void
     var onLongPress: (CLLocationCoordinate2D) -> Void
 
@@ -34,7 +49,8 @@ struct MapPicker: UIViewRepresentable {
         map.showsCompass = false
         map.pointOfInterestFilter = .excludingAll
         map.overrideUserInterfaceStyle = colorScheme == .dark ? .dark : .light
-        map.preferredConfiguration = MKStandardMapConfiguration(elevationStyle: .flat, emphasisStyle: .muted)
+        map.preferredConfiguration = style.configuration
+        context.coordinator.drawnStyle = style
         map.tintColor = .systemBlue
         map.accessibilityIdentifier = "console.map"
 
@@ -58,6 +74,10 @@ struct MapPicker: UIViewRepresentable {
     func updateUIView(_ mapView: MKMapView, context: Context) {
         context.coordinator.parent = self
         mapView.overrideUserInterfaceStyle = colorScheme == .dark ? .dark : .light
+        if context.coordinator.drawnStyle != style {
+            mapView.preferredConfiguration = style.configuration
+            context.coordinator.drawnStyle = style
+        }
         mapView.isUserInteractionEnabled = allowsSelection
         mapView.showsUserLocation = showsSystemLocation
 
@@ -76,6 +96,7 @@ struct MapPicker: UIViewRepresentable {
         var parent: MapPicker
         weak var mapView: MKMapView?
         var lastRecenterToken = 0
+        var drawnStyle: ConsoleMapStyle?
         private var drawnRoute: [CLLocationCoordinate2D] = []
         private var drawnTarget: CLLocationCoordinate2D?
         private var drawnMode: TargetMode = .point
@@ -103,9 +124,17 @@ struct MapPicker: UIViewRepresentable {
         }
 
         func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+            if let mapView, parent.mode == .path, parent.route.count >= 3 {
+                let start = mapView.convert(parent.target, toPointTo: mapView)
+                let touchPoint = touch.location(in: mapView)
+                if hypot(touchPoint.x - start.x, touchPoint.y - start.y) <= 18 {
+                    guard let window = mapView.window else { return false }
+                    return canSelect(at: touch.location(in: window))
+                }
+            }
             var hitView = touch.view
             while let view = hitView {
-                if view is MKAnnotationView { return false }
+                if let annotation = view as? MKAnnotationView { return annotation.annotation is TargetAnnotation }
                 hitView = view.superview
             }
             if let mapView, let view = mapView.view(for: mapView.userLocation), !view.isHidden {
@@ -121,6 +150,10 @@ struct MapPicker: UIViewRepresentable {
             guard let mapView, let window = mapView.window, recognizer.state == .ended,
                   canSelect(at: recognizer.location(in: window)) else { return }
             let point = recognizer.location(in: mapView)
+            if parent.mode == .path, parent.route.count >= 3 {
+                let start = mapView.convert(parent.target, toPointTo: mapView)
+                if hypot(point.x - start.x, point.y - start.y) <= 18 { parent.onCloseRoute?(); return }
+            }
             parent.onTap(mapView.convert(point, toCoordinateFrom: mapView))
         }
 
@@ -144,11 +177,13 @@ struct MapPicker: UIViewRepresentable {
 
             guard targetMoved || routeChanged || visibilityChanged || offsetChanged else { return }
 
-            let annotations = mapView.annotations.filter { $0 is TargetAnnotation }
-            mapView.removeAnnotations(annotations)
-            mapView.removeOverlays(mapView.overlays.filter { $0 is MKPolyline })
-
-            if showsTarget && mode == .path && route.count >= 2 {
+            if targetMoved {
+                for pin in mapView.annotations.compactMap({ $0 as? TargetAnnotation }) { pin.coordinate = target }
+            }
+            if routeChanged || visibilityChanged {
+                mapView.removeOverlays(mapView.overlays.filter { $0 is MKPolyline })
+            }
+            if (routeChanged || visibilityChanged) && showsTarget && mode == .path && route.count >= 2 {
                 let polyline = MKPolyline(coordinates: route, count: route.count)
                 mapView.addOverlay(polyline)
             }
@@ -176,6 +211,7 @@ struct MapPicker: UIViewRepresentable {
                 visible = visible && min(abs(size.width), abs(size.height)) < TargetAnnotationView.diameter
             }
             let pins = mapView.annotations.filter { $0 is TargetAnnotation }
+            pins.forEach { ($0 as? TargetAnnotation)?.title = drawnMode == .path ? "路径起点" : "目标" }
             if visible && pins.isEmpty {
                 let pin = TargetAnnotation()
                 pin.coordinate = target
@@ -199,9 +235,23 @@ struct MapPicker: UIViewRepresentable {
 
         /// 以米为单位的真实地理范围，随地图缩放；半径为零时不绘制虚假的最小圈。
         private func drawOffsetCircle(on mapView: MKMapView, center: CLLocationCoordinate2D, radius: Double?) {
-            mapView.removeOverlays(mapView.overlays.filter { $0 is OffsetCircle })
-            guard let radius, radius.isFinite, radius > 0, CLLocationCoordinate2DIsValid(center) else { return }
-            mapView.addOverlay(OffsetCircle(center: center, radius: radius), level: .aboveRoads)
+            let old = mapView.overlays.compactMap { $0 as? OffsetCircle }.first
+            guard let radius, radius.isFinite, radius > 0, CLLocationCoordinate2DIsValid(center) else {
+                if let old { mapView.removeOverlay(old) }
+                return
+            }
+            if let old, abs(old.coordinate.latitude - center.latitude) < 1e-9,
+               abs(old.coordinate.longitude - center.longitude) < 1e-9 {
+                let previousBounds = old.boundingMapRect
+                old.update(center: center, radius: radius)
+                if let renderer = mapView.renderer(for: old) as? MKOverlayPathRenderer {
+                    renderer.invalidatePath()
+                    renderer.setNeedsDisplay(previousBounds.union(old.boundingMapRect))
+                }
+            } else {
+                if let old { mapView.removeOverlay(old) }
+                mapView.addOverlay(OffsetCircle(center: center, radius: radius), level: .aboveRoads)
+            }
         }
 
         func updateUserLocationVisibility(on mapView: MKMapView) {
@@ -274,7 +324,7 @@ struct MapPicker: UIViewRepresentable {
 
         func mapView(_ mapView: MKMapView, rendererFor overlay: MKOverlay) -> MKOverlayRenderer {
             if let circle = overlay as? OffsetCircle {
-                let renderer = MKCircleRenderer(circle: circle)
+                let renderer = OffsetCircleRenderer(overlay: circle)
                 renderer.fillColor = UIColor(AppTheme.cyan).withAlphaComponent(0.12)
                 renderer.strokeColor = UIColor(AppTheme.cyan).withAlphaComponent(0.45)
                 renderer.lineWidth = 1
@@ -327,7 +377,25 @@ struct MapPicker: UIViewRepresentable {
 final class TargetAnnotation: MKPointAnnotation {}
 
 /// 与路径折线区分的随机偏移范围。
-final class OffsetCircle: MKCircle {}
+final class OffsetCircle: NSObject, MKOverlay {
+    private var circle: MKCircle
+    var coordinate: CLLocationCoordinate2D { circle.coordinate }
+    var boundingMapRect: MKMapRect { circle.boundingMapRect }
+    var radius: CLLocationDistance { circle.radius }
+    init(center: CLLocationCoordinate2D, radius: CLLocationDistance) {
+        circle = MKCircle(center: center, radius: radius)
+        super.init()
+    }
+    func update(center: CLLocationCoordinate2D, radius: CLLocationDistance) {
+        circle = MKCircle(center: center, radius: radius)
+    }
+}
+
+private final class OffsetCircleRenderer: MKOverlayPathRenderer {
+    override func createPath() {
+        path = CGPath(ellipseIn: rect(for: overlay.boundingMapRect), transform: nil)
+    }
+}
 
 /// 与系统蓝点接近的目标标记；可辨识的随机范围圈替代中心点。
 private final class TargetAnnotationView: MKAnnotationView {

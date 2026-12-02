@@ -1,5 +1,6 @@
 import SwiftUI
 import MapKit
+import UniformTypeIdentifiers
 
 /// Map-first console: the map is the page, the status capsule and search float above it, and every
 /// action lives in the bottom control panel. No brand banner, no accessory registration controls.
@@ -11,6 +12,8 @@ struct ConsoleView: View {
     @State private var showConnection = false
     @State private var showConfig = false
     @State private var showRoute = false
+    @State private var showGPX = false
+    @State private var mapStyle: ConsoleMapStyle = .standard
     @State private var showFavoritePrompt = false
     @State private var favoriteName = ""
     @State private var panelExpanded = false
@@ -32,6 +35,16 @@ struct ConsoleView: View {
                 if verticalSizeClass == .compact {
                     HStack(alignment: .top, spacing: 16) {
                         VStack(spacing: 10) {
+            Menu {
+                Picker("地图样式", selection: $mapStyle) {
+                    ForEach(ConsoleMapStyle.allCases) { style in Text(style.title).tag(style) }
+                }
+            } label: {
+                Image(systemName: "map").font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(AppTheme.text).frame(width: 44, height: 44)
+                    .liquidGlass(in: Circle(), interactive: true)
+            }
+            .accessibilityLabel("地图样式").accessibilityIdentifier("console.mapStyle")
                             header
                             Spacer(minLength: 0)
                             HStack(alignment: .bottom) { mapLegend; Spacer(minLength: 8); mapButtons }
@@ -73,6 +86,12 @@ struct ConsoleView: View {
         .sheet(isPresented: $showRoute) {
             RouteSheet(model: model)
         }
+        .fileImporter(isPresented: $showGPX, allowedContentTypes: [.xml, UTType(filenameExtension: "gpx") ?? .xml]) { result in
+            switch result {
+            case let .success(url): model.importGPX(url); model.recenterOnTarget()
+            case let .failure(error): model.showToast(error.localizedDescription)
+            }
+        }
         .alert("收藏当前坐标", isPresented: $showFavoritePrompt) {
             TextField("名称", text: $favoriteName)
             Button("取消", role: .cancel) {}
@@ -93,7 +112,11 @@ struct ConsoleView: View {
         ControlPanel(model: model, expanded: $panelExpanded, maxHeight: maxHeight,
                      offsetEnabled: offsetEnabled,
                      onConfig: { showConfig = true }, onRoute: { showRoute = true },
-                     onFavorite: { favoriteName = ""; showFavoritePrompt = true },
+                     onImportGPX: { showGPX = true },
+                     onFavorite: {
+                         if model.currentFavorite != nil { model.requestFavoriteRemoval() }
+                         else { favoriteName = ""; showFavoritePrompt = true }
+                     },
                      onClear: { model.clearTarget() })
             .mapChromeRegion()
     }
@@ -116,15 +139,17 @@ struct ConsoleView: View {
             target: model.mapDatum.map(displayedTarget),
             route: model.targetSelected && model.draft.mode == .path ? model.route.map { model.mapDatum.map($0.point) } : [],
             mode: model.draft.mode,
+            style: mapStyle,
             showsTarget: model.targetSelected,
             showsSystemLocation: model.reporter.isAuthorized && model.reportedLocation != nil,
             offsetRadiusMeters: model.draft.mode == .point && offsetEnabled.wrappedValue ? model.target.jitterMeters : nil,
             onMapLocationChange: { model.recordMapLocation($0) },
             cameraCenter: model.mapCameraCenter,
             recenterToken: model.mapRecenterToken,
-            allowsSelection: !(showSearch || showConnection || showConfig || showRoute || showFavoritePrompt),
+            allowsSelection: !(showSearch || showConnection || showConfig || showRoute || showGPX || showFavoritePrompt),
             selectionBounds: mapViewport,
             excludedRegions: mapChromeRegions,
+            onCloseRoute: { model.closeRoute() },
             onTap: { coordinate in
                 if model.draft.mode == .path {
                     model.addRoutePoint(fromMap: coordinate.latitude, longitude: coordinate.longitude)
@@ -157,13 +182,19 @@ struct ConsoleView: View {
     private var header: some View {
         GlassGroup {
             VStack(spacing: 10) {
+                searchBar
                 HStack(spacing: 8) {
                     statusCapsule
                     Spacer(minLength: 8)
-                    circleButton("terminal", label: "日志", identifier: "console.logs") { tab = 1 }
-                    circleButton("gearshape", label: "设置", identifier: "console.settings") { tab = 2 }
+                    if model.draft.mode == .path {
+                        circleButton("arrow.uturn.backward", label: "撤销上一个路径点", identifier: "console.route.undo") { model.undoRoutePoint() }
+                            .disabled(model.route.isEmpty || model.fittingRoute)
+                        circleButton("point.topleft.down.curvedto.point.bottomright.up", label: model.fittingRoute ? "正在贴合路网" : "贴合路网", identifier: "console.route.fit") { model.fitRouteToRoads() }
+                            .disabled(model.route.count < 2 || model.fittingRoute)
+                        circleButton("trash", label: "清除路径", identifier: "console.route.clear") { model.clearRoute() }
+                            .disabled(model.route.isEmpty)
+                    }
                 }
-                searchBar
             }
         }
         .mapChromeRegion()

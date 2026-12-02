@@ -376,6 +376,81 @@ final class InterfaceTests: XCTestCase {
         XCTAssertEqual(app.staticTexts["console.quick.jitter.value"].label, "50.0 m")
     }
 
+    func testFreshLaunchAndMapStyles() {
+        launch()
+        XCTAssertEqual(app.staticTexts["console.target.title"].label, "未选择位置")
+        XCTAssertFalse(app.buttons["console.start"].isEnabled)
+        XCTAssertLessThan(app.buttons["console.search"].frame.midY, app.buttons["console.status"].frame.midY)
+        XCTAssertFalse(app.buttons["console.logs"].exists)
+        XCTAssertFalse(app.buttons["console.settings"].exists)
+        app.buttons["console.mapStyle"].tap()
+        XCTAssertTrue(app.buttons["卫星"].waitForExistence(timeout: 5))
+        app.buttons["卫星"].tap()
+        XCTAssertTrue(mapElement().exists)
+        capture("40-map-satellite")
+        app.buttons["console.mapStyle"].tap()
+        app.buttons["标准"].tap()
+    }
+
+    func testPointSelectionAfterOffsetEdits() {
+        launch()
+        selectCoordinate()
+        setQuickSwitch("console.quick.randomOffset", enabled: true)
+        let slider = app.sliders["console.quick.jitter"]
+        revealPanelAction(slider)
+        slider.adjust(toNormalizedSliderPosition: 0.3)
+        let selected = app.staticTexts["console.target.coordinates"].label
+        let handle = app.buttons["console.panel.toggle"]
+        if handle.label == "收起控制面板" { handle.tap() }
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.35, dy: 0.35)).tap()
+        let changed = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            self.app.staticTexts["console.target.coordinates"].label != selected
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [changed], timeout: 5), .completed)
+        capture("41-point-after-offset")
+    }
+
+    func testPathControlsAndClear() {
+        launch()
+        selectCoordinate()
+        expandPanel()
+        let path = app.segmentedControls.buttons["路径"]
+        revealPanelAction(path)
+        path.tap()
+        app.buttons["console.panel.toggle"].tap()
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.35, dy: 0.34)).tap()
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.65, dy: 0.37)).tap()
+        XCTAssertTrue(app.buttons["console.route.undo"].isEnabled)
+        XCTAssertTrue(app.buttons["console.route.fit"].isEnabled)
+        expandPanel()
+        let mode = app.segmentedControls["console.path.speedMode"]
+        revealPanelAction(mode)
+        mode.buttons["驾车"].tap()
+        XCTAssertEqual(app.staticTexts["console.path.speed.value"].label, "60 km/h")
+        mode.buttons["自定义"].tap()
+        let speed = app.sliders["console.path.speed"]
+        revealPanelAction(speed)
+        XCTAssertTrue(speed.exists)
+        setQuickSwitch("console.path.jitter.toggle", enabled: true)
+        XCTAssertTrue(app.sliders["console.path.jitter"].waitForExistence(timeout: 5))
+        capture("42-path-speed-jitter")
+        app.buttons["console.route.clear"].tap()
+        XCTAssertEqual(app.staticTexts["console.target.title"].label, "未选择位置")
+        XCTAssertFalse(app.buttons["console.route.undo"].isEnabled)
+        XCTAssertFalse(app.buttons["console.start"].isEnabled)
+    }
+
+    func testConfigurationTransferEntries() {
+        launch()
+        app.tabBars.buttons["设置"].tap()
+        let entry = app.buttons["settings.config"]
+        reveal(entry)
+        entry.tap()
+        XCTAssertTrue(app.buttons["settings.config.import"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["settings.config.export"].exists)
+        capture("43-config-transfer")
+    }
+
     func testConsoleSelectionPathAndSearch() {
         launch()
         XCTAssertTrue(mapElement().exists)

@@ -61,6 +61,7 @@ final class LocationTargetTests: XCTestCase {
             pathLoop: false
         ))
 
+        target.setPathActive(true)
         let start = target.next()
         XCTAssertEqual(start.longitude, 0, accuracy: 1e-6)
 
@@ -139,6 +140,26 @@ final class AppConfigTests: XCTestCase {
         try Data("not json".utf8).write(to: url)
         let config = AppConfig.load(url)
         XCTAssertEqual(config.effectiveProfile.serial, AccessoryProfile.standard.serial)
+    }
+
+    func testDesktopConfigurationExportImportAndInvalidImportAreAtomic() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let original = AppConfig.load(directory.appendingPathComponent("first.json"))
+        original.addFavorite(name: "办公室", latitude: 31.2, longitude: 121.4, altitude: 20, accuracy: nil)
+        original.update(randomizeIdentity: false, randomizeAdapter: true)
+        let data = try original.exportData()
+        let root = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        XCTAssertEqual(Set(root.keys), ["randomizeIdentity", "randomizeAdapter", "accessory", "favorites"])
+        let imported = AppConfig.load(directory.appendingPathComponent("second.json"))
+        try imported.importData(data)
+        XCTAssertEqual(imported.favoritesSnapshot, original.favoritesSnapshot)
+        XCTAssertFalse(imported.randomizeIdentity)
+        XCTAssertEqual(try imported.exportData(), data)
+        let saved = try Data(contentsOf: imported.file)
+        XCTAssertThrowsError(try imported.importData(Data("{\"favorites\":[]}".utf8)))
+        XCTAssertEqual(try Data(contentsOf: imported.file), saved)
+        XCTAssertEqual(imported.favoritesSnapshot, original.favoritesSnapshot)
     }
 
     func testAddressParsing() {

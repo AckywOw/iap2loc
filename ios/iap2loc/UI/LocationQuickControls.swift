@@ -6,12 +6,17 @@ struct LocationQuickControls: View {
     @Binding var previousRadius: Double
     @Binding var offsetEnabled: Bool
 
+    var showsOffset = true
+    var showsRandomFields = true
+
     private var radius: Double { max(0, Double(model.draft.jitter) ?? 0) }
 
     var body: some View {
         VStack(spacing: 18) {
-            offset
-            Divider().overlay(AppTheme.separator)
+            if showsOffset {
+                offset
+                Divider().overlay(AppTheme.separator)
+            }
             parameter(title: "海拔", key: \.altitude, fallback: 0,
                       randomTitle: "随机海拔", randomKey: \.jitterAltitude, id: "altitude",
                       minimumKey: \.altitudeMin, maximumKey: \.altitudeMax,
@@ -49,13 +54,12 @@ struct LocationQuickControls: View {
                                  random: random, result: id == "altitude" ? model.target.resolvedAltitude : model.target.resolvedAccuracy)
                 }
             }
-            Toggle(randomTitle, isOn: Binding(get: { model.draft[keyPath: randomKey] },
+            if showsRandomFields {
+            AlignedSwitch(randomTitle, identifier: "console.quick.random\(id == "altitude" ? "Altitude" : "Accuracy")", isOn: Binding(get: { model.draft[keyPath: randomKey] },
                                                set: { model.setQuickFlag(randomKey, value: $0) }))
                 .font(.subheadline).foregroundStyle(AppTheme.secondary)
-                .toggleStyle(.switch).tint(AppTheme.accent)
-                .padding(.trailing, 8)
-                .accessibilityIdentifier("console.quick.random\(id == "altitude" ? "Altitude" : "Accuracy")")
-            if random {
+            }
+            if random && showsRandomFields {
                 rangeRow("最小", title: title, key: minimumKey, fallback: defaultMinimum,
                          floor: floor, ceilingKey: maximumKey, ceilingFallback: defaultMaximum, id: "\(id)Min")
                 rangeRow("最大", title: title, key: maximumKey, fallback: defaultMaximum,
@@ -117,13 +121,11 @@ struct LocationQuickControls: View {
 
     private var offset: some View {
         VStack(spacing: 8) {
-            Toggle("随机偏移", isOn: Binding(get: { offsetEnabled }, set: {
+            AlignedSwitch("随机偏移", identifier: "console.quick.randomOffset", isOn: Binding(get: { offsetEnabled }, set: {
                 offsetEnabled = $0
                 model.setQuickParameter(\.jitter, value: $0 ? previousRadius : 0)
             }))
-            .font(.subheadline.weight(.semibold)).toggleStyle(.switch).tint(AppTheme.accent)
-            .padding(.trailing, 8)
-            .accessibilityIdentifier("console.quick.randomOffset")
+            .font(.subheadline.weight(.semibold))
             if offsetEnabled {
                 HStack {
                     Text("偏移半径").font(.subheadline).foregroundStyle(AppTheme.secondary)
@@ -174,5 +176,25 @@ struct LocationQuickControls: View {
         .buttonStyle(.plain).accessibilityLabel(label)
         .accessibilityIdentifier("console.quick.\(id)")
         .disabled(!enabled).opacity(enabled ? 1 : 0.32)
+    }
+}
+
+/// Separate the native switch from its label so its intrinsic trailing edge aligns with other controls.
+struct AlignedSwitch: View {
+    let title: String
+    @Binding var isOn: Bool
+    let identifier: String
+    init(_ title: String, identifier: String, isOn: Binding<Bool>) {
+        self.title = title; self.identifier = identifier; _isOn = isOn
+    }
+    var body: some View {
+        HStack(spacing: 12) {
+            Text(title)
+            Spacer(minLength: 8)
+            Toggle(title, isOn: $isOn).labelsHidden().toggleStyle(.switch)
+                .tint(AppTheme.accent).fixedSize().frame(minHeight: 44)
+                .accessibilityIdentifier(identifier)
+        }
+        .accessibilityElement(children: .contain)
     }
 }

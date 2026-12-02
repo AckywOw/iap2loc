@@ -45,6 +45,7 @@ final class MapOverlayTests: XCTestCase {
         // A new configured offset radius must resize the single ring, not stack a second one.
         coordinator.rebuild(on: map, target: point, route: [], mode: .point, showsTarget: true, offsetRadiusMeters: 40)
         XCTAssertEqual(offsetCircles(map).map(\.radius), [40])
+        XCTAssertTrue(first[0] === offsetCircles(map)[0], "radius edits must reuse the geographic overlay")
 
         // Geographic bounds stay the same across camera zooms; their screen projection changes.
         let ring = offsetCircles(map)[0]
@@ -82,6 +83,20 @@ final class MapOverlayTests: XCTestCase {
         XCTAssertEqual(offsetCircles(map).count, 1)
         coordinator.rebuild(on: map, target: point, route: [], mode: .point, showsTarget: false, offsetRadiusMeters: 8)
         XCTAssertTrue(offsetCircles(map).isEmpty)
+    }
+
+    func testRadiusChangesPreserveTargetAnnotationIdentity() {
+        let point = CLLocationCoordinate2D(latitude: 31, longitude: 121)
+        let map = MKMapView(frame: CGRect(x: 0, y: 0, width: 390, height: 600))
+        map.setRegion(MKCoordinateRegion(center: point, latitudinalMeters: 10000, longitudinalMeters: 10000), animated: false)
+        let picker = MapPicker(target: point, route: [], mode: .point, recenterToken: 0, onTap: { _ in }, onLongPress: { _ in })
+        let coordinator = picker.makeCoordinator()
+        coordinator.rebuild(on: map, target: point, route: [], mode: .point, showsTarget: true, offsetRadiusMeters: 1)
+        let marker = map.annotations.first { $0 is TargetAnnotation }
+        for radius in [5.0, 10, 20, 50] {
+            coordinator.rebuild(on: map, target: point, route: [], mode: .point, showsTarget: true, offsetRadiusMeters: radius)
+            XCTAssertTrue(marker === map.annotations.first { $0 is TargetAnnotation })
+        }
     }
 
     func testTargetMarkerUsesANativeDotSizedFootprint() throws {

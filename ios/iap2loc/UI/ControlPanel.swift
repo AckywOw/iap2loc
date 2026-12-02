@@ -9,6 +9,7 @@ struct ControlPanel: View {
     @Binding var offsetEnabled: Bool
     var onConfig: () -> Void
     var onRoute: () -> Void
+    var onImportGPX: () -> Void
     var onFavorite: () -> Void
     var onClear: () -> Void
 
@@ -162,14 +163,15 @@ struct ControlPanel: View {
 
             if model.targetSelected && !typeSize.isAccessibilitySize {
                 Button(action: onFavorite) {
-                    Image(systemName: "heart")
+                    Image(systemName: model.currentFavorite == nil ? "heart" : "heart.fill")
                         .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(AppTheme.secondary)
+                        .foregroundStyle(model.currentFavorite == nil ? AppTheme.secondary : AppTheme.error)
                         .frame(width: 44, height: 44)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("收藏当前坐标")
+                .accessibilityLabel(model.currentFavorite == nil ? "收藏当前坐标" : "已收藏，再点一次取消收藏")
+                .accessibilityValue(model.currentFavorite == nil ? "未收藏" : "已收藏")
                 .accessibilityIdentifier("console.favorite")
 
                 Button(action: onClear) {
@@ -252,7 +254,7 @@ struct ControlPanel: View {
                     .frame(maxWidth: .infinity, minHeight: 32)
             }
             .locationActionStyle()
-            .disabled(!model.targetSelected)
+            .disabled(!model.targetSelected || (model.draft.mode == .path && model.route.count < 2))
             .accessibilityIdentifier("console.start")
         }
     }
@@ -275,6 +277,9 @@ struct ControlPanel: View {
                 .accessibilityIdentifier("console.config")
 
                 if model.draft.mode == .path {
+                    Button(action: onImportGPX) { Label("导入 GPX", systemImage: "square.and.arrow.down") }
+                        .buttonStyle(QuietActionStyle())
+                        .accessibilityIdentifier("console.gpx")
                     Button(action: onRoute) {
                         Label("编辑路径", systemImage: "point.topleft.down.curvedto.point.bottomright.up")
                     }
@@ -283,7 +288,7 @@ struct ControlPanel: View {
                 }
             }
             if typeSize.isAccessibilitySize && model.targetSelected {
-                Button(action: onFavorite) { Label("收藏当前坐标", systemImage: "heart") }
+                Button(action: onFavorite) { Label(model.currentFavorite == nil ? "收藏当前坐标" : "已收藏", systemImage: model.currentFavorite == nil ? "heart" : "heart.fill") }
                     .frame(maxWidth: .infinity, minHeight: 44)
                     .accessibilityIdentifier("console.favorite")
             }
@@ -320,6 +325,7 @@ struct ControlPanel: View {
                 .font(.caption)
                 .foregroundStyle(AppTheme.secondary)
                 .frame(maxWidth: .infinity, alignment: .leading)
+            PathQuickControls(model: model, previousRadius: $previousRadius, offsetEnabled: $offsetEnabled)
         }
     }
 
@@ -349,7 +355,7 @@ struct ControlPanel: View {
                 .lineLimit(2)
                 .frame(maxWidth: .infinity, alignment: .leading)
         } else if model.draft.mode == .path && !typeSize.isAccessibilitySize {
-            Text("轻点地图添加路径点，长按删除。")
+            Text("轻点添加路径点，点击起点闭合；长按删除。")
                 .font(.caption2)
                 .foregroundStyle(AppTheme.secondary)
                 .frame(maxWidth: .infinity, alignment: .leading)

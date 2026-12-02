@@ -19,21 +19,29 @@ CONSOLE = {"testConsoleSelectionPathAndSearch", "testContinuousPanelDrag",
 MAP = {"testOffsetRangeAtDifferentZoomLevels", "testConsoleSelectionPathAndSearch",
        "testSingleLocationTapKeepsTheSelectedCoordinate", "testUnavailableEndpointFeedback",
        "testAccessibilityTextAndLandscape"}
+PATH = {"testPathControlsAndClear", "testConsoleSelectionPathAndSearch"}
+NEW_POINT = {"testFreshLaunchAndMapStyles", "testPointSelectionAfterOffsetEdits"}
+TRANSFER = {"testConfigurationTransferEntries"}
 GUIDE = {"testOnboardingLight", "testOnboardingDark"}
 DEPENDENCIES = {
-    "UI/ControlPanel.swift": QUICK | CONSOLE,
-    "UI/LocationQuickControls.swift": QUICK | CONSOLE,
-    "UI/ConsoleView.swift": MAP | CONSOLE | QUICK,
+    "UI/ControlPanel.swift": QUICK | CONSOLE | PATH | NEW_POINT,
+    "UI/LocationQuickControls.swift": QUICK | CONSOLE | PATH | NEW_POINT,
+    "UI/ConsoleView.swift": MAP | CONSOLE | QUICK | PATH | NEW_POINT,
+    "UI/PathQuickControls.swift": PATH,
+    "UI/ConfigTransferView.swift": TRANSFER,
+    "UI/RouteSheet.swift": PATH,
+    "Core/AppConfig.swift": TRANSFER | {"testLogsAndSettings"},
+    "App/AppModel.swift": MAP | CONSOLE | QUICK | PATH | NEW_POINT | TRANSFER,
     "UI/ConnectionSheet.swift": {"testUnavailableEndpointFeedback"},
-    "UI/MapPicker.swift": MAP,
+    "UI/MapPicker.swift": MAP | PATH | NEW_POINT,
     "UI/TargetConfigSheet.swift": QUICK | {"testParameterValidationAndCancel", "testOffsetRangeAtDifferentZoomLevels"},
     "UI/OnboardingView.swift": GUIDE,
-    "UI/SettingsView.swift": GUIDE | {"testLogsAndSettings", "testAppearancePersistence", "testAccessibilityTextAndLandscape"},
+    "UI/SettingsView.swift": TRANSFER | {"testLogsAndSettings", "testAppearancePersistence", "testAccessibilityTextAndLandscape"},
     "UI/LogView.swift": {"testLogsAndSettings", "testAppearancePersistence"},
     "App/MapDatum.swift": MAP,
     "App/ReportedLocation.swift": MAP | GUIDE,
     "App/LocationReporter.swift": MAP | GUIDE,
-    "Core/LocationTarget.swift": QUICK | MAP,
+    "Core/LocationTarget.swift": QUICK | MAP | PATH,
 }
 
 

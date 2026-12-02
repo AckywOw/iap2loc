@@ -174,6 +174,54 @@ final class AppConfig {
 
     private func saveLocked() {
         do {
+            let data = try encodedDataLocked()
+            let directory = file.deletingLastPathComponent()
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            try data.write(to: file, options: .atomic)
+        } catch {
+            Log.warn("配置保存失败（\(file.path)）：\(error.localizedDescription)")
+        }
+    }
+
+    func exportData() throws -> Data {
+        gate.lock()
+        defer { gate.unlock() }
+        return try encodedDataLocked()
+    }
+
+    /// Validate and persist before changing live state; failed imports leave the old file intact.
+    func importData(_ data: Data) throws {
+        guard let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let identity = root["randomizeIdentity"] as? Bool,
+              let adapter = root["randomizeAdapter"] as? Bool,
+              let node = root["accessory"] as? [String: Any],
+              let list = root["favorites"] as? [[String: Any]], list.count <= 200 else {
+            throw ConfigError.notAnObject
+        }
+        let fields = ["name", "model", "manufacturer", "serial", "firmware", "hardware"]
+        guard fields.allSatisfy({ node[$0] is String }) else { throw ConfigError.notAnObject }
+        let imported = list.compactMap(Self.readFavorite)
+        guard imported.count == list.count,
+              Set(imported.map(\.id)).count == imported.count,
+              imported.allSatisfy({ $0.latitude.isFinite && $0.longitude.isFinite && abs($0.latitude) <= 90 && abs($0.longitude) <= 180 }) else {
+            throw ConfigError.notAnObject
+        }
+        let profile = AccessoryProfile(name: node["name"] as! String, model: node["model"] as! String,
+            manufacturer: node["manufacturer"] as! String, serial: node["serial"] as! String,
+            firmware: node["firmware"] as! String, hardware: node["hardware"] as! String,
+            adapterAddress: node["adapterAddress"] as? String).sanitized()
+        gate.lock()
+        defer { gate.unlock() }
+        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try data.write(to: file, options: .atomic)
+        randomizeIdentity = identity
+        randomizeAdapter = adapter
+        accessory = profile
+        accessory.manufacturer = "iap2loc"
+        favorites = imported
+    }
+
+    private func encodedDataLocked() throws -> Data {
             let profile = accessory
             let adapter: Any = profile.adapterAddress as Any? ?? NSNull()
             let root: [String: Any] = [
@@ -200,13 +248,8 @@ final class AppConfig {
                 },
             ]
 
-            let data = try JSONSerialization.data(withJSONObject: root, options: [.prettyPrinted, .sortedKeys])
-            let directory = file.deletingLastPathComponent()
-            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-            try data.write(to: file, options: .atomic)
-        } catch {
-            Log.warn("配置保存失败（\(file.path)）：\(error.localizedDescription)")
-        }
+            return try JSONSerialization.data(withJSONObject: root, options: [.prettyPrinted, .sortedKeys])
+
     }
 
     private static func readFavorite(_ node: [String: Any]) -> Favorite? {
@@ -240,5 +283,5 @@ final class AppConfig {
 enum ConfigError: LocalizedError {
     case notAnObject
 
-    var errorDescription: String? { "not a JSON object" }
+    var errorDescription: String? { "配置格式无效，请选择桌面版或 iOS 导出的 iap2loc.json。" }
 }
