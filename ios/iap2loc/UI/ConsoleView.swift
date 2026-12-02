@@ -18,7 +18,8 @@ struct ConsoleView: View {
     @State private var showMapStyles = false
     @State private var showFavoritePrompt = false
     @State private var favoriteName = ""
-    @State private var panelExpanded = false
+    @State private var panelSize: ConsolePanelSize = .minimum
+    @State private var landscapePanelVisible = false
     // 前端开关独立于后端半径，允许开启状态下将半径调为 0。
     @State private var randomOffsetChoice: Bool?
     @State private var mapViewport: CGRect?
@@ -35,26 +36,38 @@ struct ConsoleView: View {
             GeometryReader { geometry in
               Group {
                 if verticalSizeClass == .compact {
-                    HStack(alignment: .top, spacing: 16) {
-                        VStack(spacing: 10) {
-                            header
-                            Spacer(minLength: 0)
-                            HStack { Spacer(minLength: 0); mapButtons(horizontal: geometry.size.height < 650) }
+                    VStack(spacing: 8) {
+                        header
+                        ZStack(alignment: .trailing) {
+                            if !landscapePanelVisible || panelSize != .full {
+                                HStack { Spacer(minLength: 0); mapButtons(horizontal: false) }
+                                    .padding(.trailing, landscapePanelVisible ? min(360, geometry.size.width * 0.47) + 58 : 52)
+                                    .frame(maxHeight: .infinity, alignment: .bottom)
+                            }
+                            if landscapePanelVisible {
+                                HStack(spacing: 4) {
+                                    landscapeHandle
+                                    panel(halfHeight: geometry.size.height - headerHeight - 16,
+                                          fullHeight: geometry.size.height - headerHeight - 16)
+                                        .frame(width: min(360, geometry.size.width * 0.47))
+                                }
+                                .frame(maxHeight: .infinity, alignment: .top)
+                                .transition(.move(edge: .trailing).combined(with: .opacity))
+                            } else { landscapeHandle }
                         }
-                        panel(maxHeight: geometry.size.height - 12)
-                            .frame(width: min(360, geometry.size.width * 0.47))
                     }
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 6)
+                    .padding(.horizontal, 12).padding(.vertical, 6)
                 } else {
                     VStack(spacing: typeSize.isAccessibilitySize ? 4 : 10) {
                         header
                         Spacer(minLength: 0)
-                        HStack { Spacer(minLength: 0); mapButtons(horizontal: geometry.size.height < 650) }
-                        panel(maxHeight: max(220, min(geometry.size.height * 0.62, geometry.size.height - (geometry.size.height < 650 ? 260 : 340))))
+                        if panelSize != .full {
+                            HStack { Spacer(minLength: 0); mapButtons(horizontal: geometry.size.height < 650) }
+                        }
+                        panel(halfHeight: max(220, min(geometry.size.height * 0.62, geometry.size.height - (geometry.size.height < 650 ? 260 : 340))),
+                              fullHeight: max(180, geometry.size.height - headerHeight - 22))
                     }
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 6)
+                    .padding(.horizontal, 12).padding(.vertical, 6)
                 }
               }
               .onAppear { mapViewport = geometry.frame(in: .global) }
@@ -96,22 +109,52 @@ struct ConsoleView: View {
         }
         .onChange(of: model.draft.mode) { mode in
             drawing = false
-            guard mode == .path, !panelExpanded else { return }
-            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.26)) { panelExpanded = true }
+            guard mode == .path else { return }
+            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.26)) { panelSize = .half }
         }
+        .onChange(of: model.routeEditingLocked) { locked in if locked { drawing = false } }
+        .onChange(of: verticalSizeClass) { value in if value == .compact { landscapePanelVisible = false } }
     }
 
-    private func panel(maxHeight: CGFloat) -> some View {
-        ControlPanel(model: model, expanded: $panelExpanded, maxHeight: maxHeight,
+    private var headerHeight: CGFloat { mapChromeRegions[.header]?.height ?? 98 }
+
+    private func panel(halfHeight: CGFloat, fullHeight: CGFloat) -> some View {
+        ControlPanel(model: model, size: $panelSize, halfHeight: halfHeight, fullHeight: fullHeight,
                      offsetEnabled: offsetEnabled,
                      onConfig: { showConfig = true }, onRoute: { showRoute = true },
                      onImportGPX: { showGPX = true },
                      onFavorite: {
                          if model.currentFavorite != nil { model.requestFavoriteRemoval() }
                          else { favoriteName = ""; showFavoritePrompt = true }
-                     },
-                     onClear: { model.clearTarget() })
+                     }, onClear: { model.clearTarget() })
             .mapChromeRegion(.panel)
+    }
+
+    private var landscapeHandle: some View {
+        Button { setLandscapePanel(!landscapePanelVisible) } label: {
+            Image(systemName: landscapePanelVisible ? "chevron.right" : "chevron.left")
+                .font(.footnote.bold()).foregroundStyle(AppTheme.text)
+                .frame(width: 24, height: 88).contentShape(Capsule())
+                .liquidGlass(in: Capsule(), interactive: true)
+                .frame(width: 44).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .highPriorityGesture(DragGesture(minimumDistance: 20).onEnded { value in
+            guard abs(value.translation.width) > abs(value.translation.height) else { return }
+            if value.translation.width < -25 { setLandscapePanel(true) }
+            else if value.translation.width > 25 { setLandscapePanel(false) }
+        })
+        .accessibilityLabel(landscapePanelVisible ? "隐藏控制台" : "显示控制台")
+        .accessibilityHint("从右侧向左滑呼出控制台，向右滑收起")
+        .accessibilityIdentifier("console.panel.drawer")
+        .mapChromeRegion(.drawer)
+    }
+
+    private func setLandscapePanel(_ visible: Bool) {
+        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.25)) {
+            landscapePanelVisible = visible
+            if visible && panelSize == .minimum { panelSize = .half }
+        }
     }
 
     // MARK: - Map
@@ -133,14 +176,14 @@ struct ConsoleView: View {
             route: model.targetSelected && model.draft.mode == .path ? model.route.map { model.mapDatum.map($0.point) } : [],
             mode: model.draft.mode,
             style: mapStyle,
-            drawing: drawing,
+            drawing: drawing && !model.routeEditingLocked,
             showsTarget: model.targetSelected,
             showsSystemLocation: model.reporter.isAuthorized && model.reportedLocation != nil,
             offsetRadiusMeters: model.draft.mode == .point && offsetEnabled.wrappedValue ? model.target.jitterMeters : nil,
             onMapLocationChange: { model.recordMapLocation($0) },
             cameraCenter: model.mapCameraCenter,
             recenterToken: model.mapRecenterToken,
-            allowsSelection: !(showSearch || showConnection || showConfig || showRoute || showGPX || showMapStyles || showFavoritePrompt),
+            allowsSelection: !model.routeEditingLocked && !(showSearch || showConnection || showConfig || showRoute || showGPX || showMapStyles || showFavoritePrompt),
             selectionBounds: mapViewport,
             excludedRegions: Array(mapChromeRegions.values),
             onCloseRoute: { model.closeRoute() },
@@ -182,9 +225,10 @@ struct ConsoleView: View {
                     statusCapsule
                     Spacer(minLength: 8)
                     if model.draft.mode == .path {
+                        Group {
                         circleButton(drawing ? "checkmark" : "pencil.tip", label: drawing ? "结束手绘" : "手绘路径", identifier: "console.route.draw") {
                             drawing.toggle()
-                            if drawing { panelExpanded = false; model.showToast("拖动地图绘制路径，再次点击手绘按钮退出") }
+                            if drawing { panelSize = .minimum; model.showToast("拖动地图绘制路径，再次点击手绘按钮退出") }
                         }
                         circleButton("arrow.uturn.backward", label: "撤销上一次路径操作", identifier: "console.route.undo") { model.undoRoutePoint() }
                             .accessibilityValue("\(model.routeUndoCount) 步可撤销")
@@ -192,6 +236,7 @@ struct ConsoleView: View {
                         circleButton("point.topleft.down.curvedto.point.bottomright.up", label: model.fittingRoute ? "正在贴合路网" : "贴合路网", identifier: "console.route.fit") { model.fitRouteToRoads() }
                             .disabled(model.fittingRoute)
                         circleButton("trash", label: "清除路径", identifier: "console.route.clear") { model.clearRoute() }
+                        }.disabled(model.routeEditingLocked)
 
                     }
                 }
@@ -271,7 +316,7 @@ struct ConsoleView: View {
             if model.targetSelected {
                 circleButton("xmark", label: "清除目标位置", identifier: "console.search.clear") {
                     model.clearTarget()
-                }
+                }.disabled(model.routeEditingLocked)
             }
         }
     }
@@ -334,7 +379,7 @@ struct ConsoleView: View {
     }
 }
 
-private enum MapChromeRegion: Hashable { case header, panel, mapControls }
+private enum MapChromeRegion: Hashable { case header, panel, mapControls, drawer }
 
 private struct MapChromePreference: PreferenceKey {
     static let defaultValue: [MapChromeRegion: CGRect] = [:]

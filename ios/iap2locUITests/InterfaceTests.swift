@@ -70,6 +70,12 @@ final class InterfaceTests: XCTestCase {
             return
         }
         expandPanel()
+        let handle = app.buttons["console.panel.toggle"]
+        if handle.value as? String != "全屏" {
+            let origin = app.coordinate(withNormalizedOffset: .zero)
+                .withOffset(CGVector(dx: handle.frame.midX, dy: handle.frame.midY))
+            origin.press(forDuration: 0.15, thenDragTo: origin.withOffset(CGVector(dx: 0, dy: -min(500, max(0, handle.frame.midY - 44)))))
+        }
         let details = app.scrollViews["console.panel.details"]
         XCTAssertTrue(details.waitForExistence(timeout: 5))
         func visibleViewport() -> CGRect {
@@ -188,7 +194,7 @@ final class InterfaceTests: XCTestCase {
         let entry = app.buttons["settings.onboarding"]
         reveal(entry)
         entry.tap()
-        XCTAssertTrue(app.navigationBars["新手引导 1/3"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.navigationBars["新手引导 1/5"].waitForExistence(timeout: 5))
         let consent = app.switches["onboarding.consent"]
         reveal(consent)
         let native = consent.switches.firstMatch
@@ -206,8 +212,18 @@ final class InterfaceTests: XCTestCase {
         XCTAssertFalse(app.staticTexts["它是怎么工作的"].exists)
         capture("\(prefix)-onboarding-identity")
         app.buttons["onboarding.next"].tap()
-        XCTAssertTrue(app.navigationBars["新手引导 3/3"].waitForExistence(timeout: 5))
+        waitForOnboardingPage("使用单点模式")
+        capture("\(prefix)-onboarding-point")
+        app.buttons["onboarding.next"].tap()
+        waitForOnboardingPage("使用路径模式")
+        capture("\(prefix)-onboarding-path")
+        app.buttons["onboarding.next"].tap()
+        XCTAssertTrue(app.navigationBars["新手引导 5/5"].waitForExistence(timeout: 5))
         waitForOnboardingPage("让 iPhone 采信定位")
+        XCTAssertFalse(app.buttons["onboarding.permission"].exists)
+        let states = app.staticTexts["认识定位状态"]
+        reveal(states)
+        for title in ["未启动", "未认证", "未生效", "已生效"] { XCTAssertTrue(app.staticTexts[title].exists) }
         capture("\(prefix)-onboarding-system-location")
         app.buttons["onboarding.next"].tap()
         XCTAssertTrue(app.buttons["settings.onboarding"].waitForExistence(timeout: 5))
@@ -464,6 +480,8 @@ final class InterfaceTests: XCTestCase {
             path.tap()
         }
         XCTAssertTrue(pathToolbar.waitForExistence(timeout: 5), "path mode must be applied before adding map vertices")
+        XCTAssertEqual(app.buttons["console.panel.toggle"].value as? String, "半屏")
+        XCTAssertLessThanOrEqual(app.sliders["console.path.progress"].frame.maxY, app.tabBars.firstMatch.frame.minY - 16)
         app.buttons["console.panel.toggle"].tap()
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.35, dy: 0.34)).tap()
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.65, dy: 0.37)).tap()
@@ -805,6 +823,14 @@ final class InterfaceTests: XCTestCase {
         origin.press(forDuration: 0.15, thenDragTo: origin.withOffset(CGVector(dx: 0, dy: -min(320, initialY - 100))))
         XCTAssertEqual(handle.label, "收起控制面板")
         XCTAssertLessThan(handle.frame.midY, initialY)
+        if handle.value as? String != "全屏" {
+            let upper = screen.withOffset(CGVector(dx: handle.frame.midX, dy: handle.frame.midY))
+            upper.press(forDuration: 0.15, thenDragTo: upper.withOffset(CGVector(dx: 0, dy: -min(400, max(0, handle.frame.midY - 44)))))
+        }
+        XCTAssertEqual(handle.value as? String, "全屏")
+        XCTAssertFalse(app.buttons["console.mapStyle"].exists)
+        XCTAssertFalse(app.buttons["console.device"].exists)
+        XCTAssertGreaterThanOrEqual(handle.frame.minY, app.buttons["console.status"].frame.maxY)
         capture("20-panel-drag-expanded")
         let expanded = screen.withOffset(CGVector(dx: handle.frame.midX, dy: handle.frame.midY))
         expanded.press(forDuration: 0.15, thenDragTo: expanded.withOffset(CGVector(dx: 0, dy: min(360, app.windows.firstMatch.frame.maxY - handle.frame.midY - 60))))
@@ -860,8 +886,19 @@ final class InterfaceTests: XCTestCase {
         app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryL"]
         app.launch()
         XCUIDevice.shared.orientation = .landscapeLeft
-        XCTAssertTrue(app.buttons["console.start"].waitForExistence(timeout: 10))
-        XCTAssertTrue(app.buttons["console.device"].isHittable)
+        let drawer = app.buttons["console.panel.drawer"]
+        XCTAssertTrue(drawer.waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["console.start"].exists, "landscape starts with the drawer hidden")
+        let style = app.buttons["console.mapStyle"]
+        let recenter = app.buttons["console.recenter"]
+        let device = app.buttons["console.device"]
+        XCTAssertTrue(device.isHittable)
+        XCTAssertLessThan(style.frame.maxY, recenter.frame.minY)
+        XCTAssertLessThan(recenter.frame.maxY, device.frame.minY)
+        let grip = drawer.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        grip.press(forDuration: 0.15, thenDragTo: grip.withOffset(CGVector(dx: -180, dy: 0)))
+        XCTAssertTrue(app.buttons["console.start"].waitForExistence(timeout: 5))
+        XCTAssertGreaterThan(app.buttons["console.start"].frame.midX, app.windows.firstMatch.frame.midX)
         XCTAssertTrue(app.buttons["console.search"].isHittable)
         capture("16-console-landscape")
     }

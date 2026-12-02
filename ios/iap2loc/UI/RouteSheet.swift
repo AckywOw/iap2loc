@@ -47,12 +47,13 @@ struct RouteSheet: View {
                         Label("导入 GPX", systemImage: "doc.badge.plus")
                     }
                     .accessibilityIdentifier("route.import")
+                    .disabled(model.routeEditingLocked)
 
                     Button("撤销上一次路径操作") { model.undoRoutePoint() }
-                        .disabled(model.routeUndoCount == 0 && !model.fittingRoute)
+                        .disabled(model.routeEditingLocked || (model.routeUndoCount == 0 && !model.fittingRoute))
 
                     Button("清空路径", role: .destructive) { model.clearRoute() }
-                        .disabled(model.route.isEmpty)
+                        .disabled(model.routeEditingLocked || model.route.isEmpty)
                 }
 
                 if !model.route.isEmpty {
@@ -81,6 +82,7 @@ struct RouteSheet: View {
                                 }
                                 .buttonStyle(.borderless)
                                 .accessibilityLabel("删除第 \(index + 1) 个路径点")
+                                .disabled(model.routeEditingLocked)
                             }
                         }
                     }

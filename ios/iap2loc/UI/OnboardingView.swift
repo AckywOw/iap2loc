@@ -9,7 +9,7 @@ struct OnboardingView: View {
     @State private var accepted = false
     @State private var showImporter = false
     @State private var importMessage: String?
-    private let total = 3
+    private let total = 5
 
     var body: some View {
         NavigationStack {
@@ -17,7 +17,9 @@ struct OnboardingView: View {
                 TabView(selection: $page) {
                     welcome.tag(0)
                     identityPage.tag(1)
-                    devicePage.tag(2)
+                    pointPage.tag(2)
+                    pathPage.tag(3)
+                    devicePage.tag(4)
                 }
                 .tabViewStyle(.page(indexDisplayMode: .never))
                 footer
@@ -94,26 +96,43 @@ struct OnboardingView: View {
         }
     }
 
+    private var pointPage: some View {
+        pageScaffold(title: "使用单点模式", subtitle: "选择一个位置，让 iPhone 停留在你指定的地点。") {
+            bullet("选择位置", detail: "轻点地图、搜索地点或选择收藏；爱心可保存常用坐标。", symbol: "mappin.and.ellipse")
+            bullet("调整定位", detail: "上拉控制台可调整随机偏移、海拔和精度；开启随机后可设置变化范围。", symbol: "slider.horizontal.3")
+            bullet("启动与停止", detail: "点击「启动定位」开始，点击「停止定位」结束。左上角状态用于确认是否生效。", symbol: "play.fill")
+            bullet("回到当前位置", detail: "定位箭头轻点只回中，双击才将当前位置选为目标；地图按钮可切换地图样式。", symbol: "location.fill")
+        }
+    }
+
+    private var pathPage: some View {
+        pageScaffold(title: "使用路径模式", subtitle: "切换到「路径」，沿你设定的轨迹模拟移动。") {
+            bullet("创建轨迹", detail: "逐点点击地图，或点手绘按钮后拖动画线；也可导入 GPX。点击起点可闭合路径。", symbol: "pencil.tip")
+            bullet("编辑路径", detail: "右上角可撤销整步操作、贴合路网或清空路径。启动定位后路径锁定，停止后才能继续编辑。", symbol: "arrow.uturn.backward")
+            bullet("控制移动", detail: "控制台可选择循环方式、调整速度和抖动；拟真模式会在急转弯时减速，进度条可跳转位置。", symbol: "speedometer")
+            bullet("暂停或结束", detail: "启动并生效后才开始前进。「暂停移动」保持定位连接，「停止定位」结束本次定位。爱心可收藏整条轨迹。", symbol: "pause.fill")
+        }
+    }
+
     private var devicePage: some View {
-        pageScaffold(title: "让 iPhone 采信定位", subtitle: "导入有效身份后，在控制台选择目标并点击「启动定位」，再确认状态变为「已生效」。") {
-            step(1, "允许访问定位", "允许 iap2loc 获取定位，才能查看系统位置并确认结果。")
-            if model.reporter.status == .notDetermined {
-                Button("允许定位访问") { model.reporter.requestPermission() }
-                    .buttonStyle(.bordered).controlSize(.large)
-                    .accessibilityIdentifier("onboarding.permission")
-            } else if !model.reporter.isAuthorized, let url = URL(string: UIApplication.openSettingsURLString) {
-                Link("打开系统设置", destination: url).buttonStyle(.bordered).controlSize(.large)
-            }
-            step(2, "选择目标并启动", "配件会自动连接。点左上角状态可查看连接结果；地图上的系统蓝点用于对照定位。")
+        pageScaffold(title: "让 iPhone 采信定位", subtitle: "导入有效身份后，选择目标并点击「启动定位」，再确认左上角的定位状态。") {
+            step(1, "允许访问定位", "点击「开始使用」后允许定位访问，以查看系统位置并确认定位结果。")
+            step(2, "选择目标并启动", "配件会自动连接。点击定位状态可查看连接详情；地图上的系统蓝点用于对照定位。")
             step(3, "如果系统仍显示原位置", "可尝试关闭 Wi-Fi、蜂窝数据和定位服务，等待约十秒，再只打开定位服务并查看系统地图。定位稳定后恢复网络；仍未更新时可重启 iPhone 后再试。")
-            HStack(spacing: 8) {
-                Image(systemName: model.locationStatus.symbol)
-                Text(model.locationStatus.title).font(.headline)
-                Spacer()
+            Divider().padding(.vertical, 4)
+            Text("认识定位状态").font(.headline)
+            ForEach(LocationStatus.allCases, id: \.self) { status in
+                bullet(status.title, detail: statusExplanation(status), symbol: status.symbol)
             }
-            .foregroundStyle(model.locationStatus == .effective ? AppTheme.success : AppTheme.secondary)
-            Text("是否采信以系统实际回报为准。连接成功不一定代表定位已生效。")
-                .font(.footnote).foregroundStyle(AppTheme.secondary)
+        }
+    }
+
+    private func statusExplanation(_ status: LocationStatus) -> String {
+        switch status {
+        case .stopped: return "身份有效，但尚未启动定位，或配件连接已结束。"
+        case .unauthenticated: return "尚未导入有效身份，或配件认证未通过；请检查私钥与证书。"
+        case .ineffective: return "配件已连接，但系统尚未回报有效的配件定位，或定位数据已过期。"
+        case .effective: return "定位正在运行，系统已回报本次连接产生的有效配件定位。"
         }
     }
 
@@ -124,7 +143,10 @@ struct OnboardingView: View {
                     .buttonStyle(.bordered).accessibilityIdentifier("onboarding.back")
             }
             Button {
-                if page == total - 1 { onFinish() } else { withAnimation { page += 1 } }
+                if page == total - 1 {
+                    onFinish()
+                    if model.reporter.status == .notDetermined { model.reporter.requestPermission() }
+                } else { withAnimation { page += 1 } }
             } label: {
                 Text(page == total - 1 ? "开始使用" : "下一步")
                     .foregroundStyle(page == 0 && !accepted ? AppTheme.secondary : AppTheme.onAccent)

@@ -157,6 +157,7 @@ final class AppModel: ObservableObject {
     private var pendingFavoriteRemoval: (id: String, date: Date)?
     private var homeApplied = false
     private var userMovedTarget = false
+    private var awaitingRoutePlace: Place?
     private var awaitingDeviceLocation = false
     private var awaitingDeviceCamera = false
     private var cancellables = Set<AnyCancellable>()
@@ -166,6 +167,15 @@ final class AppModel: ObservableObject {
     }
 
     var hasRunningSession: Bool { locationState == .running }
+
+    /// Lock geometry for the entire requested path session, including retries and teardown.
+    var routeEditingLocked: Bool {
+        draft.mode == .path && (accessory.isLocationDesired || locationState == .stopping)
+    }
+    @discardableResult private func allowRouteEditing() -> Bool {
+        guard !routeEditingLocked else { showToast("请先停止定位再修改路径"); return false }
+        return true
+    }
 
     /// The location state the console shows. Kept separate from the accessory state on purpose.
     var locationState: LocationRunState { accessory.location }
@@ -260,7 +270,8 @@ final class AppModel: ObservableObject {
         return fix.producedByAccessory == true ? "系统定位来自配件" : "系统定位来源不是配件"
     }
 
-    init(documentsDirectory: URL? = nil, appSettings: AppSettings? = nil, startServices: Bool = true) {
+    init(documentsDirectory: URL? = nil, appSettings: AppSettings? = nil, startServices: Bool = true,
+         accessoryCoordinator: AccessoryCoordinator? = nil) {
         let documents = documentsDirectory ?? FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
             ?? URL(fileURLWithPath: NSHomeDirectory())
 
@@ -273,10 +284,11 @@ final class AppModel: ObservableObject {
         self.identity = identity
         self.manager = SessionManager(latitude: 31.2304, longitude: 121.4737, config: config)
         self.reporter = LocationReporter()
-        self.accessory = AccessoryCoordinator(manager: manager,
-                                              settings: settings,
-                                              reporter: reporter,
-                                              profile: { config.effectiveProfile })
+        if let accessoryCoordinator { self.accessory = accessoryCoordinator }
+        else {
+            self.accessory = AccessoryCoordinator(manager: manager, settings: settings,
+                reporter: reporter, profile: { config.effectiveProfile })
+        }
         self.target = manager.target.snapshot()
         self.favorites = config.favoritesSnapshot
 
@@ -369,6 +381,14 @@ final class AppModel: ObservableObject {
         refreshMapDatum()
         finishDeviceCameraRequest()
 
+        if let place = awaitingRoutePlace, reportedLocation != nil {
+            awaitingRoutePlace = nil
+            routeFromCurrentLocation(to: place)
+        } else if awaitingRoutePlace != nil, let detail = reporter.detail {
+            awaitingRoutePlace = nil
+            showToast(detail)
+        }
+
         if awaitingDeviceLocation, let fix = reportedLocation {
             let location = CLLocation(latitude: fix.latitude, longitude: fix.longitude)
             awaitingDeviceLocation = false
@@ -440,6 +460,7 @@ final class AppModel: ObservableObject {
         if endpointAvailable && reporter.status == .notDetermined { reporter.requestPermission() }
         connectionBeganAt = nil
         wasConnected = false
+        invalidateRouteRequest()
         accessory.startLocation(rate: draft.rate)
         updateLocationStatus()
         liveActivity.begin(statusStore.snapshot, desired: accessory.isLocationDesired, enabled: settings.liveActivities, foreground: sceneActive)
@@ -532,7 +553,7 @@ final class AppModel: ObservableObject {
         }
         manager.applyTarget(update, rate: draft.rate)
         routeDirty = false
-        manager.target.setPathActive(targetSelected && accessory.isLocationDesired && locationState == .running && locationStatus == .effective)
+        manager.target.setPathActive(shouldAdvancePath)
 
         target = manager.target.snapshot()
         if draft.mode == .point && targetSelected { userMovedTarget = true }
@@ -542,6 +563,7 @@ final class AppModel: ObservableObject {
 
     /// Convert once at the verified native map boundary.
     func setPoint(fromMap latitude: Double, longitude: Double) {
+        guard allowRouteEditing() else { return }
         let point = mapDatum.wgs(fromMap: latitude, longitude)
         setPoint(latitude: point.latitude, longitude: point.longitude)
         mapTargetSelection = NativeMapSelection(native: GeoPoint(latitude, longitude),
@@ -549,6 +571,7 @@ final class AppModel: ObservableObject {
     }
 
     func addRoutePoint(fromMap latitude: Double, longitude: Double) {
+        guard allowRouteEditing() else { return }
         let point = mapDatum.wgs(fromMap: latitude, longitude)
         addRoutePoint(latitude: point.latitude, longitude: point.longitude)
         mapRouteSelections[route.count - 1] = NativeMapSelection(
@@ -557,6 +580,7 @@ final class AppModel: ObservableObject {
 
     /// Used by the map, favorites and place search: everything applies immediately.
     func setPoint(latitude: Double, longitude: Double, altitude: Double? = nil, name: String? = nil) {
+        guard allowRouteEditing() else { return }
         if draft.mode == .path { routeTargetName = targetName }
         pointTargetName = name
         invalidateRouteRequest()
@@ -577,6 +601,7 @@ final class AppModel: ObservableObject {
     /// Clears the target without touching the camera, so the empty state is reachable.
     func clearTarget() {
         if draft.mode == .path { clearRoute(); updateLocationStatus(); return }
+        invalidateRouteRequest()
         pointTargetSelected = false
         pointTargetName = nil
         accessory.stopLocation()
@@ -591,6 +616,7 @@ final class AppModel: ObservableObject {
 
     /// Only this explicit action copies the observed system fix to the editable target.
     func useDeviceLocation() {
+        guard allowRouteEditing() else { return }
         awaitingDeviceCamera = false
         guard let fix = reportedLocation else {
             awaitingDeviceLocation = true
@@ -650,6 +676,7 @@ final class AppModel: ObservableObject {
     }
 
     func setMode(_ mode: TargetMode) {
+        guard allowRouteEditing() else { return }
         guard mode != draft.mode else { return }
         if draft.mode == .point { pointTargetName = targetName } else { routeTargetName = targetName }
         endRouteSeek()
@@ -675,6 +702,7 @@ final class AppModel: ObservableObject {
     }
 
     func applyParameterDraft(_ edited: TargetDraft) {
+        guard !routeEditingLocked || edited.mode == .path else { showToast("请先停止定位再切换模式"); return }
         let coordinateEdited = edited.latitude != draft.latitude || edited.longitude != draft.longitude
         draft = edited
         if coordinateEdited && draft.mode == .point { pointTargetSelected = true; targetSelected = true }
@@ -684,6 +712,7 @@ final class AppModel: ObservableObject {
     // MARK: - Route
 
     func addRoutePoint(latitude: Double, longitude: Double) {
+        guard allowRouteEditing() else { return }
         invalidateRouteRequest()
         recordRouteEdit()
         route.append(RouteVertex(GeoPoint(latitude, longitude)))
@@ -701,6 +730,7 @@ final class AppModel: ObservableObject {
     }
 
     func addDrawnRoute(_ coordinates: [CLLocationCoordinate2D]) {
+        guard allowRouteEditing() else { return }
         guard draft.mode == .path else { return }
         invalidateRouteRequest()
         let remaining = max(0, LocationTarget.maxRoutePoints - route.count)
@@ -718,6 +748,7 @@ final class AppModel: ObservableObject {
     }
 
     func removeRoutePoint(at index: Int) {
+        guard allowRouteEditing() else { return }
         invalidateRouteRequest()
         guard route.indices.contains(index) else { return }
         recordRouteEdit()
@@ -731,6 +762,7 @@ final class AppModel: ObservableObject {
     }
 
     func clearRoute() {
+        guard allowRouteEditing() else { return }
         if !route.isEmpty { recordRouteEdit() }
         endRouteSeek()
         invalidateRouteRequest()
@@ -744,6 +776,7 @@ final class AppModel: ObservableObject {
     }
 
     func importGPX(_ url: URL) {
+        guard allowRouteEditing() else { return }
         invalidateRouteRequest()
         do {
             let vertices = try GPX.parse(url: url)
@@ -787,6 +820,7 @@ final class AppModel: ObservableObject {
     }
 
     func undoRoutePoint() {
+        guard allowRouteEditing() else { return }
         if fittingRoute { invalidateRouteRequest(); showToast("已取消贴合路网"); return }
         invalidateRouteRequest()
         guard let previous = routeUndoHistory.popLast() else { showToast("还没有可撤销的路径操作"); return }
@@ -832,6 +866,7 @@ final class AppModel: ObservableObject {
     }
 
     func useConstantRouteSpeed() {
+        guard allowRouteEditing() else { return }
         recordRouteEdit()
         invalidateRouteRequest()
         route = route.map { RouteVertex($0.point) }
@@ -841,6 +876,7 @@ final class AppModel: ObservableObject {
 
     @discardableResult
     func closeRoute() -> Bool {
+        guard allowRouteEditing() else { return false }
         guard draft.mode == .path, route.count >= 3, let first = route.first,
               route.last?.point != first.point else { return false }
         addRoutePoint(latitude: first.point.latitude, longitude: first.point.longitude)
@@ -849,6 +885,7 @@ final class AppModel: ObservableObject {
     }
 
     private func invalidateRouteRequest() {
+        awaitingRoutePlace = nil
         routeRequest = UUID()
         directions?.cancel()
         directions = nil
@@ -856,12 +893,17 @@ final class AppModel: ObservableObject {
     }
 
     func fitRouteToRoads() {
+        guard allowRouteEditing() else { return }
         guard route.count >= 2, let first = route.first, let last = route.last else {
             showToast("请先选择起点和终点"); return
         }
         let closed = Geo.distance(first.point, last.point) <= 1
         let waypoints = closed && route.count >= 3
             ? [first.point, route[(route.count - 1) / 2].point, last.point] : [first.point, last.point]
+        requestRoadRoute(waypoints: waypoints)
+    }
+
+    private func requestRoadRoute(waypoints: [GeoPoint], destinationName: String? = nil) {
         invalidateRouteRequest()
         let revision = routeRequest
         let datum = mapDatum
@@ -872,7 +914,7 @@ final class AppModel: ObservableObject {
             do {
                 var coordinates: [CLLocationCoordinate2D] = []
                 for (start, end) in zip(waypoints, waypoints.dropFirst()) {
-                    guard self.routeRequest == revision, self.draft.mode == .path else { return }
+                    guard self.routeRequest == revision, !self.routeEditingLocked else { return }
                     let request = MKDirections.Request()
                     request.source = MKMapItem(placemark: MKPlacemark(coordinate: datum.map(start)))
                     request.destination = MKMapItem(placemark: MKPlacemark(coordinate: datum.map(end)))
@@ -895,7 +937,8 @@ final class AppModel: ObservableObject {
                 guard coordinates.count >= 2, coordinates.count <= LocationTarget.maxRoutePoints else {
                     self.showToast("导航路径点数超出支持范围"); return
                 }
-                self.applyRoadRoute(coordinates.map { RouteVertex(datum.wgs(fromMap: $0)) })
+                self.applyRoadRoute(coordinates.map { RouteVertex(datum.wgs(fromMap: $0)) }, destinationName: destinationName)
+                if destinationName != nil { self.recenterOnTarget() }
                 self.showToast("已贴合路网")
             } catch {
                 guard self.routeRequest == revision else { return }
@@ -906,9 +949,14 @@ final class AppModel: ObservableObject {
         }
     }
 
-    func applyRoadRoute(_ vertices: [RouteVertex]) {
-        guard draft.mode == .path, vertices.count >= 2, vertices.count <= LocationTarget.maxRoutePoints else { return }
+    func applyRoadRoute(_ vertices: [RouteVertex], destinationName: String? = nil) {
+        guard allowRouteEditing(), draft.mode == .path || destinationName != nil,
+              vertices.count >= 2, vertices.count <= LocationTarget.maxRoutePoints else { return }
         recordRouteEdit()
+        if draft.mode == .point { pointTargetName = targetName }
+        draft.mode = .path
+        if let destinationName { targetName = destinationName; routeTargetName = destinationName }
+        userMovedTarget = true
         route = vertices
         mapRouteSelections.removeAll()
         routeDirty = true
@@ -979,6 +1027,7 @@ final class AppModel: ObservableObject {
     }
 
     func useFavorite(_ favorite: Favorite) {
+        guard allowRouteEditing() else { return }
         if let vertices = favorite.route, !vertices.isEmpty {
             if draft.mode == .point { pointTargetName = targetName }
             recordRouteEdit()
@@ -1034,6 +1083,7 @@ final class AppModel: ObservableObject {
     }
 
     func usePlace(_ place: Place) {
+        guard allowRouteEditing() else { return }
         let point = place.mapPoint.map { mapDatum.wgs(fromMap: $0) } ?? GeoPoint(place.latitude, place.longitude)
         setPoint(latitude: point.latitude, longitude: point.longitude, name: place.name)
         mapTargetSelection = place.mapPoint.map { NativeMapSelection(
@@ -1041,6 +1091,21 @@ final class AppModel: ObservableObject {
         placeQuery = place.name
         places = []
         recenterOnTarget()
+    }
+
+    /// Uses the observed system fix as the origin; never falls back to the selected target.
+    func routeFromCurrentLocation(to place: Place) {
+        guard allowRouteEditing() else { return }
+        guard let fix = reportedLocation else {
+            invalidateRouteRequest()
+            awaitingRoutePlace = place
+            reporter.requestFix()
+            showToast(reporter.detail ?? "正在获取当前位置以规划路径…")
+            return
+        }
+        let destination = place.mapPoint.map { mapDatum.wgs(fromMap: $0) } ?? GeoPoint(place.latitude, place.longitude)
+        requestRoadRoute(waypoints: [fix.point, destination], destinationName: place.name)
+        showToast("正在从当前位置规划路径…")
     }
 
     // MARK: - Identity

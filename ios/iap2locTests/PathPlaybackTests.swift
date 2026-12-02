@@ -128,13 +128,95 @@ final class PathPlaybackTests: XCTestCase {
 
 @MainActor
 final class ConsoleStateTests: XCTestCase {
-    private func withModel(_ body: (AppModel) throws -> Void) throws {
+    private func withModel(coordinator: AccessoryCoordinator? = nil, _ body: (AppModel) throws -> Void) throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         let suite = "iap2loc-tests-" + UUID().uuidString
         let store = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { try? FileManager.default.removeItem(at: directory); store.removePersistentDomain(forName: suite) }
-        let model = AppModel(documentsDirectory: directory, appSettings: AppSettings(store: store), startServices: false)
+        let model = AppModel(documentsDirectory: directory, appSettings: AppSettings(store: store), startServices: false, accessoryCoordinator: coordinator)
         try body(model)
+    }
+
+    private final class PathDriver: AccessorySessionManaging {
+        var snapshots: [SessionSnapshot] = []
+        var deferClose = false
+        var completion: (() -> Void)?
+        func open(rate: Int, completion: @escaping () -> Void) { completion() }
+        func close(completion: @escaping () -> Void) {
+            if deferClose { self.completion = completion } else { completion() }
+        }
+    }
+
+    func testRequestedPathSessionLocksEveryGeometryEntryUntilTeardownFinishes() throws {
+        let driver = PathDriver()
+        let coordinator = AccessoryCoordinator(driver: driver, unavailableReason: { nil },
+            startReporting: {}, stopReporting: {})
+        try withModel(coordinator: coordinator) { model in
+            model.addRoutePoint(latitude: 31, longitude: 121)
+            model.addRoutePoint(latitude: 31.01, longitude: 121.01)
+            model.addRoutePoint(latitude: 31.02, longitude: 121.02)
+            let vertices = model.route
+            model.seekRouteProgress(0.4)
+            let distance = model.target.pathTravelledMeters
+            model.startLocation()
+            XCTAssertTrue(model.routeEditingLocked, "lock starts before the first streaming packet")
+            func attemptEdits() {
+                model.addRoutePoint(fromMap: 32, longitude: 122)
+                model.addDrawnRoute([.init(latitude: 32, longitude: 122), .init(latitude: 33, longitude: 123)])
+                model.removeRoutePoint(at: 0)
+                model.clearRoute()
+                model.clearTarget()
+                model.undoRoutePoint()
+                model.importGPX(URL(fileURLWithPath: "/not-a-real-track.gpx"))
+                model.fitRouteToRoads()
+                model.applyRoadRoute([RouteVertex(GeoPoint(32, 122)), RouteVertex(GeoPoint(33, 123))])
+                model.setMode(.point)
+                model.setPoint(fromMap: 32, longitude: 122)
+                model.useDeviceLocation()
+                model.usePlace(Place(name: "Destination", address: "", latitude: 32, longitude: 122))
+                model.routeFromCurrentLocation(to: Place(name: "Destination", address: "", latitude: 32, longitude: 122))
+                XCTAssertFalse(model.closeRoute())
+                XCTAssertEqual(model.route, vertices)
+                XCTAssertEqual(model.draft.mode, .path)
+                XCTAssertEqual(model.target.pathTravelledMeters, distance, accuracy: 0.01)
+            }
+            attemptEdits()
+            coordinator.refresh(snapshots: [SessionSnapshot(id: "unit", label: "unit", stage: .streaming,
+                link: "Normal", sent: 1, error: nil, hasIdentity: true, identification: .accepted,
+                authenticationFailed: false, subscribed: true, authenticated: true)])
+            XCTAssertEqual(model.locationState, .running)
+            model.togglePathMovement()
+            attemptEdits()
+            model.setQuickParameter(\.pathSpeedKmh, value: 8)
+            model.beginRouteSeek(); model.seekRouteProgress(0.4); model.endRouteSeek()
+            XCTAssertTrue(model.pathMovementPaused)
+            driver.deferClose = true
+            model.stopLocation()
+            XCTAssertTrue(model.routeEditingLocked, "teardown must complete before geometry unlocks")
+            attemptEdits()
+            driver.completion?()
+            XCTAssertFalse(model.routeEditingLocked)
+            model.clearRoute()
+            XCTAssertTrue(model.route.isEmpty)
+        }
+    }
+
+    func testSearchRouteCommitKeepsThePointSelectionAndSupportsWholeOperationUndo() throws {
+        try withModel { model in
+            model.setPoint(latitude: 31, longitude: 121, name: "Original point")
+            let vertices = [RouteVertex(GeoPoint(32, 122)), RouteVertex(GeoPoint(32.01, 122.01))]
+            model.applyRoadRoute(vertices, destinationName: "Search destination")
+            XCTAssertEqual(model.draft.mode, .path)
+            XCTAssertEqual(model.route, vertices)
+            XCTAssertEqual(model.targetName, "Search destination")
+            XCTAssertFalse(model.accessory.isLocationDesired)
+            model.undoRoutePoint()
+            XCTAssertTrue(model.route.isEmpty)
+            model.setMode(.point)
+            XCTAssertTrue(model.targetSelected)
+            XCTAssertEqual(model.targetName, "Original point")
+            XCTAssertEqual(model.target.latitude, 31)
+        }
     }
 
     func testStartsUnselectedAndClearedRouteIsNotReused() throws {

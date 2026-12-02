@@ -1,11 +1,17 @@
 import SwiftUI
+import UIKit
 
-/// The floating control card: target summary, the one start/stop action, and the mode-specific
-/// details behind a drag/tap expand. It is the second visual anchor of the console after the map.
+enum ConsolePanelSize: Int, CaseIterable {
+    case minimum, half, full
+    var title: String { switch self { case .minimum: return "最小"; case .half: return "半屏"; case .full: return "全屏" } }
+}
+
+/// Three content-aware snap points, with a fixed primary action and mode selector.
 struct ControlPanel: View {
     @ObservedObject var model: AppModel
-    @Binding var expanded: Bool
-    var maxHeight: CGFloat
+    @Binding var size: ConsolePanelSize
+    var halfHeight: CGFloat
+    var fullHeight: CGFloat
     @Binding var offsetEnabled: Bool
     var onConfig: () -> Void
     var onRoute: () -> Void
@@ -16,127 +22,103 @@ struct ControlPanel: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.verticalSizeClass) private var verticalSizeClass
-
-    @State private var collapsedHeight: CGFloat = 200
+    @State private var collapsedHeight: CGFloat = 210
+    @State private var detailsHeight: CGFloat = 800
+    @State private var overviewHeight: CGFloat = 110
     @State private var dragStartHeight: CGFloat?
     @State private var dragOffset: CGFloat = 0
     @State private var previousRadius = 50.0
-    private var upperHeight: CGFloat { max(maxHeight, collapsedHeight) }
-    private var interactiveHeight: CGFloat {
-        let start = dragStartHeight ?? (expanded ? upperHeight : collapsedHeight)
-        return min(upperHeight, max(collapsedHeight, start - dragOffset))
-    }
-    private var showsDetails: Bool { expanded || (dragStartHeight != nil && interactiveHeight > collapsedHeight + 1) }
 
-    private var shape: RoundedRectangle {
-        RoundedRectangle(cornerRadius: AppTheme.panelRadius, style: .continuous)
+    private var maximumHeight: CGFloat { min(fullHeight, max(collapsedHeight, collapsedHeight + detailsHeight + 36)) }
+    private var middleHeight: CGFloat {
+        min(maximumHeight, max(collapsedHeight, model.draft.mode == .path ? collapsedHeight + overviewHeight + 24 : halfHeight))
     }
+    private func height(for size: ConsolePanelSize) -> CGFloat {
+        switch size { case .minimum: return min(collapsedHeight, fullHeight); case .half: return middleHeight; case .full: return maximumHeight }
+    }
+    private var interactiveHeight: CGFloat {
+        min(maximumHeight, max(min(collapsedHeight, fullHeight), (dragStartHeight ?? height(for: size)) - dragOffset))
+    }
+    private var showsDetails: Bool { size != .minimum || dragStartHeight != nil }
+    private var compactLayout: Bool { typeSize.isAccessibilitySize || verticalSizeClass == .compact }
+    private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: AppTheme.panelRadius, style: .continuous) }
 
     var body: some View {
         panelContent
-            .liquidGlass(in: shape)
-            .floatingShadow()
+            .liquidGlass(in: shape).floatingShadow()
             .overlay(alignment: .top) { handle }
+            .onPreferenceChange(PanelMeasurements.self) { measurements in
+                if let value = measurements[.summary], value > 0 { collapsedHeight = value + 40 }
+                if let value = measurements[.details], value > 0 { detailsHeight = value }
+                if let value = measurements[.overview], value > 0 { overviewHeight = value }
+            }
+    }
+
+    private var measuredDetails: some View {
+        details.background(GeometryReader { geometry in
+            Color.clear.preference(key: PanelMeasurements.self, value: [.details: geometry.size.height])
+        })
     }
 
     @ViewBuilder private var panelContent: some View {
-        if (typeSize.isAccessibilitySize && expanded) || verticalSizeClass == .compact {
+        if compactLayout && showsDetails {
             VStack(spacing: 12) {
                 ScrollView(showsIndicators: false) {
-                    VStack(spacing: 12) {
-                        targetRow
-                        if showsDetails { details }
-                    }
-                    .padding(.horizontal, 16)
-                    .padding(.top, 28)
-                    .padding(.bottom, 16)
+                    VStack(spacing: 12) { targetRow; measuredDetails }
+                        .padding(.horizontal, 16).padding(.top, 28).padding(.bottom, 16)
                 }
                 .accessibilityIdentifier("console.panel.details")
-                VStack(spacing: 8) {
-                    primaryAction
-                    modePicker
-                }
-                .padding(.horizontal, 16)
-                .padding(.bottom, 12)
+                VStack(spacing: 8) { primaryAction; modePicker }
+                    .padding(.horizontal, 16).padding(.bottom, 12)
             }
-            .frame(height: dragStartHeight != nil ? interactiveHeight : upperHeight)
+            .frame(height: interactiveHeight)
         } else {
             VStack(spacing: 12) {
-                VStack(spacing: 8) { summary }
+                VStack(spacing: 8) { targetRow; primaryAction; modePicker }
                     .background(GeometryReader { geometry in
-                        Color.clear.preference(key: CollapsedPanelHeight.self, value: geometry.size.height + 40)
+                        Color.clear.preference(key: PanelMeasurements.self, value: [.summary: geometry.size.height])
                     })
                 if showsDetails {
                     ScrollView(showsIndicators: false) {
-                        details.padding(.horizontal, 8).padding(.bottom, 24)
+                        measuredDetails.padding(.horizontal, 8).padding(.bottom, 24)
                     }
-                    .padding(.horizontal, -8)
-                    .accessibilityIdentifier("console.panel.details")
+                    .padding(.horizontal, -8).accessibilityIdentifier("console.panel.details")
                 }
             }
-            .padding(.horizontal, 16)
-            .padding(.top, 28)
-            .padding(.bottom, 12)
-            .frame(height: expanded || dragStartHeight != nil ? interactiveHeight : nil, alignment: .top)
-            .onPreferenceChange(CollapsedPanelHeight.self) { if $0 > 0 { collapsedHeight = $0 } }
+            .padding(.horizontal, 16).padding(.top, 28).padding(.bottom, 12)
+            .frame(height: size != .minimum || dragStartHeight != nil ? interactiveHeight : nil, alignment: .top)
             .clipped()
         }
     }
 
-    private var summary: some View {
-        Group {
-            targetRow
-            primaryAction
-            modePicker
-        }
-    }
-
-    // MARK: - Handle
-
     private var handle: some View {
         let drag = DragGesture(minimumDistance: 8, coordinateSpace: .global)
             .onChanged { value in
-                var transaction = Transaction()
-                transaction.animation = nil
+                var transaction = Transaction(); transaction.animation = nil
                 withTransaction(transaction) {
-                    if dragStartHeight == nil { dragStartHeight = expanded ? upperHeight : collapsedHeight }
+                    if dragStartHeight == nil { dragStartHeight = height(for: size) }
                     dragOffset = value.translation.height
                 }
             }
             .onEnded { value in
-                let initial = dragStartHeight ?? (expanded ? upperHeight : collapsedHeight)
-                let projectedHeight = initial - value.predictedEndTranslation.height
-                let destination = projectedHeight > (collapsedHeight + upperHeight) / 2
+                let projected = (dragStartHeight ?? height(for: size)) - value.predictedEndTranslation.height
+                let destination = ConsolePanelSize.allCases.min { abs(height(for: $0) - projected) < abs(height(for: $1) - projected) } ?? .half
                 withAnimation(reduceMotion ? nil : .interactiveSpring(response: 0.38, dampingFraction: 0.86)) {
-                    expanded = destination
-                    dragStartHeight = nil
-                    dragOffset = 0
+                    size = destination; dragStartHeight = nil; dragOffset = 0
                 }
             }
-        return Capsule()
-            .fill(AppTheme.secondary.opacity(0.5))
-            .frame(width: 36, height: 4)
-            // A grabber only needs a thin grip; the full-width strip underneath keeps the drag
-            // target usable without pushing the target row down the card.
-            .frame(maxWidth: .infinity, minHeight: 44)
-            .contentShape(Rectangle())
-            // A grip follows the finger, so a Button may still receive its release inside its
-            // moving bounds. Exclusive recognition prevents a drag also triggering a tap.
-            .gesture(drag.exclusively(before: TapGesture().onEnded { toggle() }))
-            .accessibilityElement(children: .ignore)
-            .accessibilityAddTraits(.isButton)
-            .accessibilityAction { toggle() }
-            .accessibilityLabel(expanded ? "收起控制面板" : "展开控制面板")
-            .accessibilityIdentifier("console.panel.toggle")
+        return Capsule().fill(AppTheme.secondary.opacity(0.5)).frame(width: 36, height: 4)
+            .frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle())
+            .gesture(drag.exclusively(before: TapGesture().onEnded { setSize(size == .minimum ? .half : .minimum) }))
+            .accessibilityElement(children: .ignore).accessibilityAddTraits(.isButton)
+            .accessibilityAction { setSize(size == .minimum ? .half : .minimum) }
+            .accessibilityAction(named: Text("展开到全屏")) { setSize(.full) }
+            .accessibilityAction(named: Text("展开到半屏")) { setSize(.half) }
+            .accessibilityLabel(size == .minimum ? "展开控制面板" : "收起控制面板")
+            .accessibilityValue(size.title).accessibilityIdentifier("console.panel.toggle")
     }
-
-    private func toggle() {
-        setExpanded(!expanded)
-    }
-
-    private func setExpanded(_ value: Bool) {
-        guard expanded != value else { return }
-        withAnimation(reduceMotion ? nil : .interactiveSpring(response: 0.38, dampingFraction: 0.86)) { expanded = value }
+    private func setSize(_ value: ConsolePanelSize) {
+        withAnimation(reduceMotion ? nil : .interactiveSpring(response: 0.38, dampingFraction: 0.86)) { size = value }
     }
 
     // MARK: - Target
@@ -195,6 +177,7 @@ struct ControlPanel: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel("清除目标位置")
                 .accessibilityIdentifier("console.target.clear")
+                .disabled(model.routeEditingLocked)
                 .buttonHint("清除当前目标") { model.showToast($0) }
             }
         }
@@ -310,12 +293,14 @@ struct ControlPanel: View {
                     Button(action: onImportGPX) { Label("导入 GPX", systemImage: "square.and.arrow.down") }
                         .buttonStyle(QuietActionStyle())
                         .accessibilityIdentifier("console.gpx")
+                        .disabled(model.routeEditingLocked)
                         .buttonHint("导入 GPX 路径文件") { model.showToast($0) }
                     Button(action: onRoute) {
                         Label("编辑路径", systemImage: "point.topleft.down.curvedto.point.bottomright.up")
                     }
                     .buttonStyle(QuietActionStyle())
                     .accessibilityIdentifier("console.route")
+                    .disabled(model.routeEditingLocked)
                     .buttonHint("查看和编辑路径点") { model.showToast($0) }
                 }
             }
@@ -324,19 +309,14 @@ struct ControlPanel: View {
                     .frame(maxWidth: .infinity, minHeight: 44)
                     .accessibilityIdentifier("console.favorite")
             }
-            hint
+            if model.draft.mode == .point { hint }
         }
     }
 
     private var modePicker: some View {
-        Picker("定位模式", selection: Binding(
-            get: { model.draft.mode },
-            set: { model.setMode($0) }
-        )) {
-            Text("单点").tag(TargetMode.point)
-            Text("路径").tag(TargetMode.path)
-        }
-        .pickerStyle(.segmented)
+        BrandModePicker(selection: Binding(get: { model.draft.mode }, set: { model.setMode($0) }))
+            .frame(height: max(34, UIFont.preferredFont(forTextStyle: .subheadline).lineHeight + 16))
+        .disabled(model.routeEditingLocked)
         .accessibilityIdentifier("console.mode")
     }
 
@@ -346,11 +326,17 @@ struct ControlPanel: View {
 
     private var pathDetails: some View {
         VStack(spacing: 10) {
-            HStack(spacing: 10) {
-                metric("路径点", "\(model.route.count)")
-                metric("总长", model.target.routeLengthMeters.distanceText)
-                metric("已走", model.target.pathTravelledMeters.distanceText)
+            VStack(spacing: 10) {
+                HStack(spacing: 10) {
+                    metric("路径点", "\(model.route.count)")
+                    metric("总长", model.target.routeLengthMeters.distanceText)
+                    metric("已走", model.target.pathTravelledMeters.distanceText)
+                }
+                PathProgressControls(model: model)
             }
+            .background(GeometryReader { geometry in
+                Color.clear.preference(key: PanelMeasurements.self, value: [.overview: geometry.size.height])
+            })
             PathQuickControls(model: model, previousRadius: $previousRadius, offsetEnabled: $offsetEnabled)
         }
     }
@@ -380,11 +366,6 @@ struct ControlPanel: View {
                 .foregroundStyle(AppTheme.warning)
                 .lineLimit(2)
                 .frame(maxWidth: .infinity, alignment: .leading)
-        } else if model.draft.mode == .path && !typeSize.isAccessibilitySize {
-            Text("轻点添加路径点，点击起点闭合；长按删除。")
-                .font(.caption2)
-                .foregroundStyle(AppTheme.secondary)
-                .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 }
@@ -396,7 +377,46 @@ private extension LocationRunState {
     }
 }
 
-private struct CollapsedPanelHeight: PreferenceKey {
-    static let defaultValue: CGFloat = 0
-    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
+private enum PanelMeasurement: Hashable { case summary, details, overview }
+private struct PanelMeasurements: PreferenceKey {
+    static let defaultValue: [PanelMeasurement: CGFloat] = [:]
+    static func reduce(value: inout [PanelMeasurement: CGFloat], nextValue: () -> [PanelMeasurement: CGFloat]) {
+        value.merge(nextValue(), uniquingKeysWith: { _, latest in latest })
+    }
+}
+
+/// Scoped native tint: changing this picker never changes other segmented controls.
+private struct BrandModePicker: UIViewRepresentable {
+    @Binding var selection: TargetMode
+    @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.sizeCategory) private var sizeCategory
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+    func makeUIView(context: Context) -> UISegmentedControl {
+        let control = UISegmentedControl(items: ["单点", "路径"])
+        control.accessibilityIdentifier = "console.mode"
+        control.addTarget(context.coordinator, action: #selector(Coordinator.changed(_:)), for: .valueChanged)
+        return control
+    }
+    func updateUIView(_ control: UISegmentedControl, context: Context) {
+        context.coordinator.parent = self
+        let index = selection == .point ? 0 : 1
+        if control.selectedSegmentIndex != index { control.selectedSegmentIndex = index }
+        control.isEnabled = isEnabled
+        if context.coordinator.scheme != colorScheme || context.coordinator.category != sizeCategory {
+            context.coordinator.scheme = colorScheme
+            context.coordinator.category = sizeCategory
+            control.selectedSegmentTintColor = UIColor(AppTheme.accent)
+            let font = UIFont.preferredFont(forTextStyle: .subheadline)
+            control.setTitleTextAttributes([.foregroundColor: UIColor.label, .font: font], for: .normal)
+            control.setTitleTextAttributes([.foregroundColor: UIColor(AppTheme.onAccent), .font: font], for: .selected)
+        }
+    }
+    final class Coordinator: NSObject {
+        var parent: BrandModePicker
+        var scheme: ColorScheme?
+        var category: ContentSizeCategory?
+        init(_ parent: BrandModePicker) { self.parent = parent }
+        @objc func changed(_ sender: UISegmentedControl) { parent.selection = sender.selectedSegmentIndex == 0 ? .point : .path }
+    }
 }

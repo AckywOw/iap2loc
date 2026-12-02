@@ -40,8 +40,11 @@ struct MapStylePopover: UIViewControllerRepresentable {
         coordinator.presentedPopover = host
         host.overrideUserInterfaceStyle = colorScheme == .dark ? .dark : .light
         host.preferredContentSize = CGSize(width: 220, height: 168)
+        host.view.backgroundColor = .clear
+        host.view.isOpaque = false
         host.modalPresentationStyle = .popover
         if let popover = host.popoverPresentationController {
+            popover.backgroundColor = .clear
             popover.sourceView = controller.view
             popover.sourceRect = controller.view.bounds
             popover.permittedArrowDirections = .any
@@ -86,7 +89,8 @@ private struct MapStyleOptions: View {
                 .buttonStyle(.plain).accessibilityIdentifier("mapStyle.option.\(style.rawValue)")
             }
         }
-        .padding(.vertical, 9).background(AppTheme.surface)
+        .padding(.vertical, 9)
+        .liquidGlass(in: RoundedRectangle(cornerRadius: 24, style: .continuous))
         .accessibilityIdentifier("console.mapStyle.options")
     }
 }

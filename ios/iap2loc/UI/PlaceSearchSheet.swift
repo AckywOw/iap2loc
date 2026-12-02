@@ -83,14 +83,31 @@ struct PlaceSearchSheet: View {
                 if !model.places.isEmpty {
                     Section("搜索结果") {
                         ForEach(model.places) { place in
-                            Button {
-                                model.usePlace(place)
-                                dismiss()
-                            } label: {
+                            HStack(spacing: 6) {
                                 placeRow(title: place.name, detail: place.address,
                                          coordinate: GeoPoint(place.latitude, place.longitude))
+                                Button {
+                                    model.usePlace(place)
+                                    dismiss()
+                                } label: {
+                                    Image(systemName: "mappin.and.ellipse")
+                                        .frame(width: 44, height: 44).contentShape(Rectangle())
+                                }
+                                .buttonStyle(.borderless).tint(AppTheme.accent)
+                                .accessibilityLabel("定位到\(place.name)")
+                                .accessibilityIdentifier("search.result.\(place.name)")
+                                Button {
+                                    model.routeFromCurrentLocation(to: place)
+                                    dismiss()
+                                } label: {
+                                    Image(systemName: "point.topleft.down.curvedto.point.bottomright.up")
+                                        .frame(width: 44, height: 44).contentShape(Rectangle())
+                                }
+                                .buttonStyle(.borderless).tint(AppTheme.accent)
+                                .accessibilityLabel("从当前位置生成到\(place.name)的路径")
+                                .accessibilityIdentifier("search.route.\(place.name)")
                             }
-                            .accessibilityIdentifier("search.result.\(place.name)")
+                            .disabled(model.routeEditingLocked)
                         }
                     }
                 }

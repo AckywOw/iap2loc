@@ -26,8 +26,8 @@ struct TargetConfigSheet: View {
                     }
                 }
                 Section {
-                    field("纬度", text: $draft.latitude, keyboard: .numbersAndPunctuation)
-                    field("经度", text: $draft.longitude, keyboard: .numbersAndPunctuation)
+                    field("纬度", text: $draft.latitude, keyboard: .numbersAndPunctuation).disabled(model.routeEditingLocked)
+                    field("经度", text: $draft.longitude, keyboard: .numbersAndPunctuation).disabled(model.routeEditingLocked)
                     field("海拔 m", text: $draft.altitude, keyboard: .numbersAndPunctuation,
                           prompt: "留空 = 0")
                     field("精度 m", text: $draft.accuracy, keyboard: .numbersAndPunctuation,
