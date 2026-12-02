@@ -29,15 +29,15 @@ struct PathQuickControls: View {
                     model.useConstantRouteSpeed()
                 }.buttonStyle(.bordered).tint(AppTheme.accent)
             } else {
-                Picker("速度模式", selection: $preset) {
+                Picker("速度模式", selection: Binding(get: { preset }, set: { value in
+                    preset = value
+                    if value != "自定义" { model.setQuickParameter(\.pathSpeedKmh, value: value == "行走" ? 5 : 60) }
+                })) {
                     Text("行走").tag("行走")
                     Text("驾车").tag("驾车")
                     Text("自定义").tag("自定义")
                 }
                 .pickerStyle(.segmented).accessibilityIdentifier("console.path.speedMode")
-                .onChange(of: preset) { value in
-                    if value != "自定义" { model.setQuickParameter(\.pathSpeedKmh, value: value == "行走" ? 5 : 60) }
-                }
                 HStack {
                     Text(preset == "自定义" ? "自定义速度" : "设定速度")
                     Spacer()

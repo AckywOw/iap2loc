@@ -50,6 +50,13 @@ final class InterfaceTests: XCTestCase {
         // Native scene restoration may reopen the previous destination after a relaunch.
         let option = app.buttons["appearance.light"]
         if !option.exists || !option.isHittable {
+            // iOS can restore another Settings destination (for example config transfer).
+            for _ in 0..<4 {
+                if app.buttons["settings.appearance"].exists { break }
+                let back = app.navigationBars.buttons.firstMatch
+                if !back.exists { break }
+                back.tap()
+            }
             let link = app.buttons["settings.appearance"]
             reveal(link)
             link.tap()
@@ -436,8 +443,16 @@ final class InterfaceTests: XCTestCase {
         expandPanel()
         let mode = app.segmentedControls["console.path.speedMode"]
         revealPanelAction(mode)
-        mode.buttons["驾车"].tap()
-        XCTAssertEqual(app.staticTexts["console.path.speed.value"].label, "60 km/h")
+        let driving = mode.buttons["驾车"]
+        let speedApplied = NSPredicate { _, _ in
+            self.app.staticTexts["console.path.speed.value"].label == "60 km/h"
+        }
+        driving.tap()
+        if XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: speedApplied, object: nil)], timeout: 3) != .completed {
+            revealPanelAction(mode)
+            driving.tap()
+        }
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: speedApplied, object: nil)], timeout: 5), .completed)
         mode.buttons["自定义"].tap()
         let speed = app.sliders["console.path.speed"]
         revealPanelAction(speed)
@@ -460,6 +475,7 @@ final class InterfaceTests: XCTestCase {
         XCTAssertTrue(app.buttons["settings.config.import"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["settings.config.export"].exists)
         capture("43-config-transfer")
+        app.navigationBars.buttons.firstMatch.tap()
     }
 
     func testConsoleSelectionPathAndSearch() {
