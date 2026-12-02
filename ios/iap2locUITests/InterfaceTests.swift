@@ -513,12 +513,26 @@ final class InterfaceTests: XCTestCase {
 
     func testDrawingFavoritesAndModeRoundTrip() {
         launch()
+        func chooseMode(_ title: String, pathMode: Bool) {
+            let segment = app.segmentedControls.buttons[title]
+            revealPanelAction(segment)
+            segment.tap()
+            func applied() -> XCTNSPredicateExpectation {
+                XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                    self.app.buttons["console.route.draw"].exists == pathMode
+                }, object: nil)
+            }
+            // Native segmented controls can ignore a touch while their containing
+            // panel settles after a mode change or sheet dismissal. Retry once,
+            // then require the actual toolbar state before editing the map.
+            if XCTWaiter.wait(for: [applied()], timeout: 3) != .completed {
+                segment.tap()
+                XCTAssertEqual(XCTWaiter.wait(for: [applied()], timeout: 5), .completed)
+            }
+        }
         // The mode picker is pinned even when collapsed. Switch before expanding
         // so the tap cannot target its previous frame during the panel animation.
-        let path = app.segmentedControls.buttons["路径"]
-        revealPanelAction(path)
-        path.tap()
-        XCTAssertTrue(app.buttons["console.route.draw"].waitForExistence(timeout: 5))
+        chooseMode("路径", pathMode: true)
         app.buttons["console.route.draw"].tap()
         let origin = app.coordinate(withNormalizedOffset: CGVector(dx: 0.30, dy: 0.34))
         let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.62, dy: 0.42))
@@ -550,21 +564,13 @@ final class InterfaceTests: XCTestCase {
         reveal(favorite)
         favorite.tap()
         XCTAssertTrue(app.staticTexts[name].waitForExistence(timeout: 5))
-        let point = app.segmentedControls.buttons["单点"]
-        revealPanelAction(point)
-        point.tap()
-        let single = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-            !self.app.buttons["console.route.draw"].exists
-        }, object: nil)
-        XCTAssertEqual(XCTWaiter.wait(for: [single], timeout: 5), .completed)
+        chooseMode("单点", pathMode: false)
         if app.buttons["console.panel.toggle"].label == "收起控制面板" {
             app.buttons["console.panel.toggle"].tap()
         }
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.43, dy: 0.35)).tap()
         XCTAssertEqual(app.staticTexts["console.target.title"].label, "已选择位置")
-        revealPanelAction(path)
-        path.tap()
-        XCTAssertTrue(app.buttons["console.route.draw"].waitForExistence(timeout: 5))
+        chooseMode("路径", pathMode: true)
         if app.buttons["console.panel.toggle"].label == "收起控制面板" {
             app.buttons["console.panel.toggle"].tap()
         }
