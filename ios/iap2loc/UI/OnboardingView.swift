@@ -77,6 +77,7 @@ struct OnboardingView: View {
             bullet("随时调整", detail: "在控制台调整海拔、精度和随机偏移。", symbol: "slider.horizontal.3")
             Button("免责声明") { showDisclaimer = true }
                 .font(.footnote).accessibilityIdentifier("onboarding.disclaimer")
+                .accessibilityValue(hasReadDisclaimer ? "已阅读" : "未读完")
             Toggle("我已阅读并知悉免责声明", isOn: Binding(get: { accepted }, set: { value in
                 guard hasReadDisclaimer else { showReadWarning = true; return }
                 accepted = value

@@ -258,6 +258,7 @@ final class InterfaceTests: XCTestCase {
     private func readOnboardingDisclaimer() {
         let link = app.buttons["onboarding.disclaimer"]
         reveal(link)
+        if link.value as? String == "已阅读" { return }
         link.tap()
         XCTAssertTrue(app.buttons["disclaimer.done"].waitForExistence(timeout: 5))
         finishReadingDisclaimer()
@@ -400,19 +401,14 @@ final class InterfaceTests: XCTestCase {
         for (title, range) in [("随机精度", "精度最小"), ("随机高度", "高度最小")] {
             let toggle = app.switches[title]
             reveal(toggle)
-            let native = toggle.children(matching: .switch).firstMatch
-            let frame = native.exists ? native.frame : toggle.frame
-            let origin = app.coordinate(withNormalizedOffset: .zero)
-                .withOffset(CGVector(dx: native.exists ? frame.minX + frame.width * 0.2 : frame.maxX - 60, dy: frame.midY))
-            let end = app.coordinate(withNormalizedOffset: .zero)
-                .withOffset(CGVector(dx: native.exists ? frame.minX + frame.width * 0.8 : frame.maxX - 20, dy: frame.midY))
-            origin.press(forDuration: 0.1, thenDragTo: end)
+            // The SwiftUI row is the stable accessibility target; a nested UIKit switch
+            // may retain an old activation point during the Form's layout transition.
+            toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
             let field = app.textFields["config.field.\(range)"]
             if !field.waitForExistence(timeout: 2) {
-                // On iOS 26 the glass switch occasionally cancels a thumb drag while its
-                // Form settles. Activate the actual switch once, then verify the new fields.
+                // Retry activation through the row if presentation was still settling.
                 reveal(toggle)
-                (native.exists ? native : toggle).coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+                toggle.tap()
             }
             let expanded = field.waitForExistence(timeout: 5)
             if !expanded {
@@ -604,10 +600,11 @@ final class InterfaceTests: XCTestCase {
         let link = app.buttons["onboarding.disclaimer"]
         XCTAssertTrue(link.waitForExistence(timeout: 10))
         reveal(link)
+        let mustRead = link.value as? String != "已阅读"
         link.tap()
         XCTAssertTrue(app.staticTexts["iap2loc 免责声明与安全须知"].waitForExistence(timeout: 5))
         capture("50-disclaimer-onboarding")
-        finishReadingDisclaimer()
+        if mustRead { finishReadingDisclaimer() }
         app.buttons["disclaimer.done"].tap()
         XCTAssertTrue(app.buttons["onboarding.next"].waitForExistence(timeout: 5))
         app.buttons["关闭"].tap()
