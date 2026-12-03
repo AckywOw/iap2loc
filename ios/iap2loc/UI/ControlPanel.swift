@@ -462,6 +462,7 @@ private struct PanelScrollObserver: UIViewRepresentable {
         var enabled = true
         var onPull: ((Bool, CGPoint) -> Void)?
         private weak var scroll: UIScrollView?
+        private var touchObserver: PanelPullTouchObserver?
         private var beganAtTop = false
         override init(frame: CGRect) { super.init(frame: frame); isUserInteractionEnabled = false }
         required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
@@ -469,6 +470,8 @@ private struct PanelScrollObserver: UIViewRepresentable {
             super.didMoveToWindow()
             if window == nil {
                 scroll?.panGestureRecognizer.removeTarget(self, action: #selector(panned(_:)))
+                if let touchObserver { scroll?.removeGestureRecognizer(touchObserver) }
+                touchObserver = nil
                 scroll = nil
             } else { attach() }
         }
@@ -480,25 +483,24 @@ private struct PanelScrollObserver: UIViewRepresentable {
                 if let candidate = view as? UIScrollView {
                     guard scroll !== candidate else { return }
                     scroll?.panGestureRecognizer.removeTarget(self, action: #selector(panned(_:)))
+                    if let touchObserver { scroll?.removeGestureRecognizer(touchObserver) }
                     scroll = candidate
+                    let observer = PanelPullTouchObserver()
+                    observer.onTouchBegan = { [weak self, weak candidate] in
+                        guard let candidate else { return }
+                        self?.beganAtTop = candidate.contentOffset.y <= -candidate.adjustedContentInset.top + 2
+                    }
+                    candidate.addGestureRecognizer(observer)
+                    touchObserver = observer
                     candidate.panGestureRecognizer.addTarget(self, action: #selector(panned(_:)))
                     return
                 }
                 ancestor = view.superview
             }
         }
-        private var atTop: Bool {
-            guard let scroll else { return false }
-            return scroll.contentOffset.y <= -scroll.adjustedContentInset.top + 2
-        }
         @objc private func panned(_ pan: UIPanGestureRecognizer) {
             guard enabled else { return }
             switch pan.state {
-            case .began:
-                // Pan recognition begins after several pixels of movement. Reconstruct the
-                // initial offset, rather than counting a bounce as a third pull.
-                let initialOffset = (scroll?.contentOffset.y ?? 0) + pan.translation(in: scroll).y
-                beganAtTop = initialOffset <= -(scroll?.adjustedContentInset.top ?? 0) + 12
             case .ended:
                 onPull?(beganAtTop, pan.translation(in: scroll))
             case .cancelled, .failed: onPull?(false, .zero)
@@ -506,6 +508,28 @@ private struct PanelScrollObserver: UIViewRepresentable {
             }
         }
     }
+}
+
+/// Sample the scroll offset at finger-down, before UIKit recognizes or rubber-bands a pan.
+/// This recognizer never recognizes and cannot delay or prevent native control tracking.
+private final class PanelPullTouchObserver: UIGestureRecognizer {
+    var onTouchBegan: (() -> Void)?
+    private var sampled = false
+    init() {
+        super.init(target: nil, action: nil)
+        cancelsTouchesInView = false
+        delaysTouchesBegan = false
+        delaysTouchesEnded = false
+    }
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+        if !sampled { sampled = true; onTouchBegan?() }
+    }
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) { state = .failed }
+    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) { state = .failed }
+    override func reset() { super.reset(); sampled = false }
+    override func canPrevent(_ preventedGestureRecognizer: UIGestureRecognizer) -> Bool { false }
+    override func canBePrevented(by preventingGestureRecognizer: UIGestureRecognizer) -> Bool { false }
 }
 
 /// Keep the system segmented-control tracking and glass thumb, without disabling locked taps.
