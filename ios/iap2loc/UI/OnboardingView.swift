@@ -78,13 +78,6 @@ struct OnboardingView: View {
             Button("免责声明") { showDisclaimer = true }
                 .font(.footnote).accessibilityIdentifier("onboarding.disclaimer")
                 .accessibilityValue(hasReadDisclaimer ? "已阅读" : "未读完")
-            Toggle("我已阅读并知悉免责声明", isOn: Binding(get: { accepted }, set: { value in
-                guard hasReadDisclaimer else { showReadWarning = true; return }
-                accepted = value
-                model.settings.disclaimerAccepted = value
-            }))
-                .font(.footnote).padding(.top, 12)
-                .accessibilityIdentifier("onboarding.consent")
         }
     }
 
@@ -166,6 +159,16 @@ struct OnboardingView: View {
     }
 
     private var footer: some View {
+        VStack(spacing: 12) {
+            if page == 0 {
+                Toggle("我已阅读并知悉免责声明", isOn: Binding(get: { accepted }, set: { value in
+                    guard hasReadDisclaimer else { showReadWarning = true; return }
+                    accepted = value
+                    model.settings.disclaimerAccepted = value
+                }))
+                .font(.footnote)
+                .accessibilityIdentifier("onboarding.consent")
+            }
         HStack(spacing: 12) {
             if page > 0 {
                 Button("上一步") { withAnimation { page -= 1 } }
@@ -188,6 +191,7 @@ struct OnboardingView: View {
             .accessibilityIdentifier("onboarding.next")
         }
         .controlSize(.large).buttonBorderShape(.automatic)
+        }
         .padding(16).background(AppTheme.background)
         .onChange(of: page) { value in if value > 0 && !accepted { page = 0 } }
     }

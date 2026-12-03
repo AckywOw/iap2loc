@@ -260,20 +260,20 @@ final class InterfaceTests: XCTestCase {
 
     private func enableOnboardingConsent() {
         let toggle = app.switches["onboarding.consent"]
-        reveal(toggle)
+        XCTAssertTrue(toggle.waitForExistence(timeout: 5))
         let next = app.buttons["onboarding.next"]
-        if toggle.frame.maxY > next.frame.minY - 24 {
-            let start = app.coordinate(withNormalizedOffset: .zero)
-                .withOffset(CGVector(dx: 40, dy: next.frame.minY - 80))
-            start.press(forDuration: 0.1, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -140)))
-        }
         let native = toggle.children(matching: .switch).firstMatch
         let control = native.exists ? native : toggle
         if !next.isEnabled {
-            control.coordinate(withNormalizedOffset: CGVector(dx: native.exists ? 0.25 : 0.92, dy: 0.5)).tap()
+            control.coordinate(withNormalizedOffset: CGVector(dx: native.exists ? 0.5 : 0.92, dy: 0.5)).tap()
         }
         let enabled = XCTNSPredicateExpectation(predicate: NSPredicate(format: "enabled == true"), object: next)
-        XCTAssertEqual(XCTWaiter.wait(for: [enabled], timeout: 5), .completed)
+        let result = XCTWaiter.wait(for: [enabled], timeout: 3)
+        if result != .completed {
+            capture("onboarding-consent-not-applied")
+            print(app.debugDescription)
+        }
+        XCTAssertEqual(result, .completed)
     }
 
     func testAAAOnboardingBlocksConsentAndCloseUntilDisclaimerRead() {
