@@ -403,12 +403,14 @@ final class InterfaceTests: XCTestCase {
             reveal(toggle)
             // The SwiftUI row is the stable accessibility target; a nested UIKit switch
             // may retain an old activation point during the Form's layout transition.
-            toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
             let field = app.textFields["config.field.\(range)"]
-            if !field.waitForExistence(timeout: 2) {
-                // Retry activation through the row if presentation was still settling.
-                reveal(toggle)
-                toggle.tap()
+            if toggle.value as? String != "1" {
+                toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
+                if !field.waitForExistence(timeout: 2) {
+                    // Keep the requested state when previous UI cases restored this setting.
+                    reveal(toggle)
+                    if toggle.value as? String != "1" { toggle.tap() }
+                }
             }
             let expanded = field.waitForExistence(timeout: 5)
             if !expanded {
