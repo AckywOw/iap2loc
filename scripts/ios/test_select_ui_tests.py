@@ -16,6 +16,16 @@ SOURCE = (selection.ROOT / selection.TEST_FILE).read_text(encoding="utf-8")
 
 
 class SelectionTests(unittest.TestCase):
+    def test_focused_selection_rejects_unknown_and_empty_cases(self):
+        for names in [",", "testNotImplemented"]:
+            with self.assertRaises(ValueError):
+                selection.focused_plan(selection.select([], SOURCE), SOURCE, names)
+
+    def test_focused_diagnosis_keeps_exact_cases_and_evidence(self):
+        plan = selection.focused_plan(selection.select([], SOURCE), SOURCE, "testFullFormRandomRangesRemainAvailable")
+        self.assertEqual(plan["selected_tests"], ["testFullFormRandomRangesRemainAvailable"])
+        self.assertEqual(plan["screenshot_tests"], plan["selected_tests"])
+        self.assertEqual(plan["scope"], "selected")
     def test_console_changes_exclude_unrelated_screens(self):
         plan = selection.select(["ios/iap2loc/UI/LocationQuickControls.swift"], SOURCE)
         self.assertTrue(selection.QUICK <= set(plan["selected_tests"]))

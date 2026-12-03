@@ -141,6 +141,19 @@ def bundled_resource_change_only(patch):
     return bool(changes) and all(line.startswith("+") and line[1:].strip() in allowed for line in changes)
 
 
+def focused_plan(plan, source, names):
+    requested = {name.strip() for name in names.split(",") if name.strip()}
+    available = {name for name in methods(source) if name.startswith("test")}
+    if not requested or requested - available:
+        raise ValueError("Focused UI selection contains empty or unknown test names")
+    plan["selected_tests"] = sorted(requested)
+    plan["screenshot_tests"] = sorted(requested & callers(methods(source), {"capture"}))
+    plan["run_all_ui"] = requested == available
+    plan["scope"] = "selected"
+    plan["reasons"].append("Explicit focused diagnosis; not an incremental verification baseline")
+    return plan
+
+
 def last_successful(head):
     repository = os.environ.get("GITHUB_REPOSITORY")
     branch = os.environ.get("GITHUB_HEAD_REF") or os.environ.get("GITHUB_REF_NAME")
@@ -155,6 +168,8 @@ def last_successful(head):
         with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=20) as response:
             runs = json.load(response)["workflow_runs"]
         for run in runs:
+            if run.get("display_title", "").startswith("UI diagnostic:"):
+                continue
             candidate = run["head_sha"]
             if subprocess.run(["git", "merge-base", "--is-ancestor", candidate, head], cwd=ROOT,
                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0:
@@ -187,6 +202,7 @@ def main():
     parser.add_argument("--base")
     parser.add_argument("--head", default="HEAD")
     parser.add_argument("--scope", choices=["changed", "all"], default="changed")
+    parser.add_argument("--only", default="")
     parser.add_argument("--output")
     parser.add_argument("--verify", type=Path)
     parser.add_argument("--plan", type=Path)
@@ -209,6 +225,8 @@ def main():
     full = args.scope == "all" or not base
     plan = select(paths, current, previous, patch, force_all=full, project_patch=project_patch)
     plan.update(base=base, head=head, scope="all" if full else "changed", changed_paths=paths)
+    if args.only.strip():
+        plan = focused_plan(plan, current, args.only)
     if not base:
         plan["reasons"].append("No successful ancestor available; initial verification includes all UI cases.")
     encoded = json.dumps(plan, ensure_ascii=False, separators=(",", ":"))

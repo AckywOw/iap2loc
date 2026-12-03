@@ -1,4 +1,5 @@
 name: iOS build, test and package
+run-name: ${{ inputs.ui_tests && format('UI diagnostic: {0}', inputs.ui_tests) || github.event.head_commit.message || 'iOS build, test and package' }}
 
 on:
   push:
@@ -28,6 +29,10 @@ on:
         type: choice
         options: [changed, all]
         default: changed
+      ui_tests:
+        description: 'Optional comma-separated UI case names for focused diagnosis; empty uses normal affected-feature coverage'
+        type: string
+        default: ''
 
 permissions:
   contents: read
@@ -58,7 +63,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           UI_SCOPE: ${{ inputs.ui_scope || 'changed' }}
-        run: python3 -B scripts/ios/select-ui-tests.py --scope "$UI_SCOPE" --output "$GITHUB_OUTPUT"
+          UI_TESTS: ${{ inputs.ui_tests || '' }}
+        run: python3 -B scripts/ios/select-ui-tests.py --scope "$UI_SCOPE" --only "$UI_TESTS" --output "$GITHUB_OUTPUT"
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '10.0.x'
@@ -91,7 +97,7 @@ jobs:
     runs-on: ${{ matrix.runner }}
     # Glass tests can finish near 25 minutes on a cold runner; allow result upload
     # and simulator cleanup to complete without cancelling an otherwise green run.
-    timeout-minutes: ${{ matrix.device == 'glass' && 35 || 25 }}
+    timeout-minutes: ${{ matrix.device == 'glass' && 45 || 35 }}
     strategy:
       fail-fast: false
       matrix:
