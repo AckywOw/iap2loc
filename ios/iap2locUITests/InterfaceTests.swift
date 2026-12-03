@@ -58,7 +58,7 @@ final class InterfaceTests: XCTestCase {
     }
 
     private func modeButton(_ title: String) -> XCUIElement {
-        app.buttons["console.mode.\(title == "单点" ? "point" : "path")"]
+        app.segmentedControls["console.mode"].buttons[title]
     }
 
     private func expandPanel() {
@@ -67,7 +67,7 @@ final class InterfaceTests: XCTestCase {
     }
 
     private func revealPanelAction(_ element: XCUIElement) {
-        let mode = app.otherElements["console.mode"]
+        let mode = app.segmentedControls["console.mode"]
         if element.exists && !element.frame.isEmpty &&
             ((mode.exists && mode.frame.contains(element.frame)) || ["单点", "路径"].contains(element.label)) {
             XCTAssertTrue(element.isHittable, "the mode picker is pinned below the location action")
@@ -544,6 +544,49 @@ final class InterfaceTests: XCTestCase {
         capture("48-first-onboarding-map-pick")
     }
 
+    func testDisclaimerLinksOpenTheBundledDocument() {
+        launch(extra: ["-onboardingDone", "NO"])
+        let link = app.buttons["onboarding.disclaimer"]
+        XCTAssertTrue(link.waitForExistence(timeout: 10))
+        reveal(link)
+        link.tap()
+        XCTAssertTrue(app.staticTexts["iap2loc 免责声明与安全须知"].waitForExistence(timeout: 5))
+        capture("50-disclaimer-onboarding")
+        app.buttons["disclaimer.done"].tap()
+        XCTAssertTrue(app.buttons["onboarding.next"].waitForExistence(timeout: 5))
+        app.buttons["关闭"].tap()
+        app.tabBars.buttons["设置"].tap()
+        let settingsLink = app.buttons["settings.disclaimer"]
+        reveal(settingsLink)
+        settingsLink.tap()
+        XCTAssertTrue(app.staticTexts["iap2loc 免责声明与安全须知"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Disclaimer and Safety Notice"].exists)
+        capture("51-disclaimer-settings")
+        app.buttons["disclaimer.done"].tap()
+    }
+
+    func testModeAndPathSegmentsSupportPressAndSlide() {
+        launch()
+        let point = modeButton("单点")
+        let path = modeButton("路径")
+        point.press(forDuration: 0.7, thenDragTo: path)
+        XCTAssertTrue(app.buttons["console.route.undo"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["console.metric.arrival"].exists ||
+                      app.otherElements["console.metric.arrival"].exists)
+        let loop = app.segmentedControls["console.path.loop"]
+        revealPanelAction(loop)
+        loop.buttons["路径循环"].press(forDuration: 0.7, thenDragTo: loop.buttons["到终点停止"])
+        XCTAssertTrue(loop.buttons["到终点停止"].isSelected)
+        let speed = app.segmentedControls["console.path.speedMode"]
+        revealPanelAction(speed)
+        speed.buttons["行走"].press(forDuration: 0.7, thenDragTo: speed.buttons["驾车"])
+        XCTAssertTrue(app.staticTexts["200 km/h"].waitForExistence(timeout: 5))
+        path.press(forDuration: 0.7, thenDragTo: point)
+        XCTAssertFalse(app.buttons["console.route.undo"].exists)
+        XCTAssertEqual(app.buttons["console.search"].label, "搜索地点或输入经纬度")
+        capture("52-native-segment-slide")
+    }
+
     func testPathControlsAndClear() {
         launch()
         selectCoordinate()
@@ -597,7 +640,9 @@ final class InterfaceTests: XCTestCase {
         let progress = app.sliders["console.path.progress"]
         revealPanelAction(progress)
         progress.adjust(toNormalizedSliderPosition: 0.5)
-        let percentage = app.staticTexts["console.path.progress.value"].label.replacingOccurrences(of: "%", with: "")
+        let progressLabel = app.staticTexts["console.path.progress.value"].label
+        XCTAssertTrue(progressLabel.contains("% / "))
+        let percentage = progressLabel.components(separatedBy: "%")[0]
         XCTAssertGreaterThan(Double(percentage) ?? 0, 0)
         XCTAssertLessThan(Double(percentage) ?? 100, 100)
         capture("42-path-speed-jitter")
@@ -946,16 +991,18 @@ final class InterfaceTests: XCTestCase {
         XCTAssertEqual(XCTWaiter.wait(for: [full], timeout: 5), .completed)
         XCTAssertEqual(panel.frame.maxY, bottom, accuracy: 2)
         XCTAssertTrue(app.buttons["console.quick.altitude.increase"].exists)
-        XCTAssertLessThanOrEqual(app.otherElements["console.mode"].frame.height, 46)
+        XCTAssertLessThanOrEqual(app.segmentedControls["console.mode"].frame.height, 46)
         capture("47-point-full-from-content")
         let details = app.scrollViews["console.panel.details"]
         let pull = details.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.15))
+        pull.press(forDuration: 0.15, thenDragTo: pull.withOffset(CGVector(dx: 0, dy: 140)))
+        XCTAssertEqual(handle.value as? String, "全屏", "the first pull at the top must only arm collapse")
         pull.press(forDuration: 0.15, thenDragTo: pull.withOffset(CGVector(dx: 0, dy: 140)))
         let half = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
             handle.value as? String == "半屏"
         }, object: nil)
         XCTAssertEqual(XCTWaiter.wait(for: [half], timeout: 5), .completed,
-                       "pulling down from the full menu's top must stop at half")
+                       "the second pull from the full menu's top must stop at half")
         XCTAssertFalse(app.buttons["console.quick.altitude.increase"].exists)
         XCTAssertEqual(panel.frame.maxY, bottom, accuracy: 2)
         handle.tap()

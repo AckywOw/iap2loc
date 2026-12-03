@@ -320,9 +320,9 @@ struct ConsoleView: View {
                     Image(systemName: "magnifyingglass")
                         .font(.system(size: 15, weight: .semibold))
                         .foregroundStyle(AppTheme.secondary)
-                    Text(model.targetName ?? "搜索地点或输入经纬度")
+                    Text("搜索地点或输入经纬度")
                         .font(.subheadline)
-                        .foregroundStyle(model.targetName == nil ? AppTheme.secondary : AppTheme.text)
+                        .foregroundStyle(AppTheme.secondary)
                         .lineLimit(1)
                     Spacer(minLength: 0)
                 }

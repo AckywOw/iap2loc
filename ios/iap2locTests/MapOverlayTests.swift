@@ -1,9 +1,52 @@
 import XCTest
 import MapKit
+import SwiftUI
 @testable import iap2loc
 
 @MainActor
 final class MapOverlayTests: XCTestCase {
+    func testFullPanelRequiresTwoSeparateDownwardPullsAfterReachingTop() {
+        var state = PanelTopPullState()
+        let down = CGPoint(x: 0, y: 100)
+        XCTAssertFalse(state.finish(startedAtTop: false, endedAtTop: true, translation: down))
+        XCTAssertFalse(state.finish(startedAtTop: true, endedAtTop: true, translation: down))
+        XCTAssertTrue(state.finish(startedAtTop: true, endedAtTop: true, translation: down))
+        XCTAssertFalse(state.armed)
+        XCTAssertFalse(state.finish(startedAtTop: true, endedAtTop: true, translation: down))
+        XCTAssertFalse(state.finish(startedAtTop: true, endedAtTop: false, translation: CGPoint(x: 0, y: -100)))
+        XCTAssertFalse(state.finish(startedAtTop: true, endedAtTop: true, translation: down), "scrolling away disarms collapse")
+        XCTAssertFalse(state.finish(startedAtTop: true, endedAtTop: true, translation: CGPoint(x: 100, y: 10)))
+        XCTAssertFalse(state.armed, "horizontal control tracking must never collapse the panel")
+    }
+
+    func testNativeModePickerRemainsInteractiveAndReportsLockedAttempts() {
+        var selection = TargetMode.point
+        var feedback = 0
+        let binding = Binding(get: { selection }, set: { selection = $0 })
+        let picker = NativeModePicker(selection: binding, locked: true, onLockedTap: { feedback += 1 })
+        let coordinator = picker.makeCoordinator()
+        let control = ModeSegmentedControl(items: ["单点", "路径"])
+        XCTAssertTrue(control.isEnabled)
+        control.selectedSegmentIndex = 1
+        coordinator.changed(control)
+        XCTAssertEqual(selection, .point)
+        XCTAssertEqual(control.selectedSegmentIndex, 0)
+        XCTAssertEqual(feedback, 1)
+        coordinator.parent = NativeModePicker(selection: binding, locked: false, onLockedTap: {})
+        control.selectedSegmentIndex = 1
+        coordinator.changed(control)
+        XCTAssertEqual(selection, .path)
+    }
+
+    func testDisclaimerIncludesTheEntireBundledBilingualDocument() throws {
+        let text = try XCTUnwrap(DisclaimerDocument.text)
+        XCTAssertTrue(text.contains("第一部分：中文版"))
+        XCTAssertTrue(text.contains("Part II: English Version"))
+        XCTAssertTrue(text.contains("## 9. 联系方式"))
+        XCTAssertTrue(text.contains("## 9. Contact Information"))
+        XCTAssertTrue(text.contains("End of Disclaimer / 声明结束"))
+    }
+
     func testPickingUsesLiveBoundsOnFirstLayoutAndAfterPanelCollapse() {
         let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 800))
         let map = MKMapView(frame: window.bounds)

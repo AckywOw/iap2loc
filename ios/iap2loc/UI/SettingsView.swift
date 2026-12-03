@@ -351,6 +351,7 @@ struct SettingsView: View {
 
 /// Bottom brand signature: the formal icon beside the name, running version and disclaimer.
 private struct BrandFooter: View {
+    @State private var showDisclaimer = false
     var body: some View {
         HStack(alignment: .center, spacing: 14) {
             Image("BrandMark")
@@ -369,15 +370,16 @@ private struct BrandFooter: View {
                     .monospacedDigit()
                     .foregroundStyle(AppTheme.secondary)
                     .accessibilityIdentifier("settings.version")
-                Text("仅在自有设备上用于协议研究与合规测试。不提供 MFi 身份材料，也不保证定位被系统采纳。")
+                Button("免责声明") { showDisclaimer = true }
                     .font(.caption2)
-                    .foregroundStyle(AppTheme.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+                    .foregroundStyle(AppTheme.accent)
+                    .accessibilityIdentifier("settings.disclaimer")
             }
 
             Spacer(minLength: 0)
         }
         .padding(.vertical, 6)
+        .sheet(isPresented: $showDisclaimer) { DisclaimerView() }
     }
 }
 

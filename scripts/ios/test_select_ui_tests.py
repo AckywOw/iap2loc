@@ -25,8 +25,17 @@ class SelectionTests(unittest.TestCase):
 
     def test_guide_changes_select_both_themes_only(self):
         plan = selection.select(["ios/iap2loc/UI/OnboardingView.swift"], SOURCE)
-        self.assertEqual(set(plan["selected_tests"]), selection.GUIDE)
-        self.assertEqual(set(plan["screenshot_tests"]), selection.GUIDE)
+        self.assertEqual(set(plan["selected_tests"]), selection.GUIDE | selection.DISCLAIMER)
+        self.assertEqual(set(plan["screenshot_tests"]), selection.GUIDE | selection.DISCLAIMER)
+
+    def test_bundling_disclaimer_does_not_select_unrelated_ui(self):
+        patch = '+          - "Resources"\n+      - path: iap2loc/Resources\n+        buildPhase: resources\n'
+        plan = selection.select(["ios/project.yml", "ios/iap2loc/Resources/disclaimer.md"], SOURCE,
+                                project_patch=patch)
+        self.assertEqual(set(plan["selected_tests"]), selection.DISCLAIMER)
+        changed_build = patch + '+        SWIFT_VERSION: "6"\n'
+        broad = selection.select(["ios/project.yml"], SOURCE, project_patch=changed_build)
+        self.assertTrue(broad["run_all_ui"])
 
     def test_shared_or_unknown_ui_selects_all(self):
         for path in ["ios/iap2loc/UI/DesignSystem.swift", "ios/iap2loc/UI/NewScreen.swift",

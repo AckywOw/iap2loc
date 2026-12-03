@@ -15,7 +15,8 @@ TEST_FILE = "ios/iap2locUITests/InterfaceTests.swift"
 QUICK = {"testQuickParametersStayInSyncWithFullForm", "testAutomaticAccuracyAndManualAltitudeStayInSync", "testFullFormRandomRangesRemainAvailable",
          "testQuickRadiusSliderStaysInSync"}
 CONSOLE = {"testConsoleSelectionPathAndSearch", "testContinuousPanelDrag",
-           "testAccessibilityTextAndLandscape", "testPointHalfPanelFollowsOffsetAndExpandsFromContent"}
+           "testAccessibilityTextAndLandscape", "testPointHalfPanelFollowsOffsetAndExpandsFromContent",
+           "testModeAndPathSegmentsSupportPressAndSlide"}
 MAP = {"testOffsetRangeAtDifferentZoomLevels", "testConsoleSelectionPathAndSearch",
        "testSingleLocationTapKeepsTheSelectedCoordinate", "testUnavailableEndpointFeedback",
        "testAccessibilityTextAndLandscape"}
@@ -25,6 +26,7 @@ NEW_POINT = {"testFreshLaunchAndMapStyles", "testPointSelectionAfterOffsetEdits"
              "testFirstOnboardingCompletionAllowsImmediateMapPicking"}
 TRANSFER = {"testConfigurationTransferEntries"}
 GUIDE = {"testOnboardingLight", "testOnboardingDark"}
+DISCLAIMER = {"testDisclaimerLinksOpenTheBundledDocument"}
 DEPENDENCIES = {
     "UI/ControlPanel.swift": QUICK | CONSOLE | PATH | NEW_POINT,
     "UI/LocationQuickControls.swift": QUICK | CONSOLE | PATH | NEW_POINT,
@@ -39,8 +41,10 @@ DEPENDENCIES = {
     "UI/ConnectionSheet.swift": {"testUnavailableEndpointFeedback"},
     "UI/MapPicker.swift": MAP | PATH | NEW_POINT,
     "UI/TargetConfigSheet.swift": QUICK | {"testParameterValidationAndCancel", "testOffsetRangeAtDifferentZoomLevels"},
-    "UI/OnboardingView.swift": GUIDE,
-    "UI/SettingsView.swift": TRANSFER | {"testAccessibilityTextAndLandscape"},
+    "UI/OnboardingView.swift": GUIDE | DISCLAIMER,
+    "UI/SettingsView.swift": TRANSFER | DISCLAIMER | {"testAccessibilityTextAndLandscape"},
+    "UI/DisclaimerView.swift": DISCLAIMER,
+    "Resources/disclaimer.md": DISCLAIMER,
     "UI/LogView.swift": {"testLogsAndSettings", "testAppearancePersistence"},
     "App/MapDatum.swift": MAP,
     "App/ReportedLocation.swift": MAP | GUIDE,
@@ -88,7 +92,7 @@ def changed_methods(patch, before, after):
     return changed
 
 
-def select(paths, current, previous="", patch="", force_all=False):
+def select(paths, current, previous="", patch="", force_all=False, project_patch=""):
     functions = methods(current)
     available = {name for name in functions if name.startswith("test")}
     if not available:
@@ -110,6 +114,9 @@ def select(paths, current, previous="", patch="", force_all=False):
                 # Shared/new UI and application wiring can affect every screen.
                 selected |= available
             reasons.append(path)
+        elif path == "ios/project.yml" and bundled_resource_change_only(project_patch):
+            selected |= DISCLAIMER & available
+            reasons.append("ios/project.yml: bundle the local disclaimer resource only")
         elif path.startswith("ios/Shared/") or path in {"ios/project.yml", "ios/iap2loc/Info.plist"}:
             selected |= available
             reasons.append(path)
@@ -120,6 +127,13 @@ def select(paths, current, previous="", patch="", force_all=False):
     # All current visual cases call capture directly or through an onboarding helper.
     return {"selected_tests": sorted(selected), "screenshot_tests": evidence, "reasons": reasons,
             "available_count": len(available), "run_all_ui": selected == available}
+
+
+def bundled_resource_change_only(patch):
+    changes = [line for line in patch.splitlines()
+               if line.startswith(("+", "-")) and not line.startswith(("+++", "---"))]
+    allowed = {'- "Resources"', '- path: iap2loc/Resources', 'buildPhase: resources'}
+    return bool(changes) and all(line.startswith("+") and line[1:].strip() in allowed for line in changes)
 
 
 def last_successful(head):
@@ -178,7 +192,7 @@ def main():
     head = git("rev-parse", args.head).strip()
     base = args.base or last_successful(head)
     current = git("show", f"{head}:{TEST_FILE}")
-    paths, previous, patch = [], "", ""
+    paths, previous, patch, project_patch = [], "", "", ""
     if base:
         paths = list(filter(None, git("diff", "--name-only", "-z", base, head).split("\0")))
         try:
@@ -186,8 +200,9 @@ def main():
         except subprocess.CalledProcessError:
             previous = ""
         patch = git("diff", "--unified=0", base, head, "--", TEST_FILE)
+        project_patch = git("diff", "--unified=0", base, head, "--", "ios/project.yml")
     full = args.scope == "all" or not base
-    plan = select(paths, current, previous, patch, force_all=full)
+    plan = select(paths, current, previous, patch, force_all=full, project_patch=project_patch)
     plan.update(base=base, head=head, scope="all" if full else "changed", changed_paths=paths)
     if not base:
         plan["reasons"].append("No successful ancestor available; initial verification includes all UI cases.")

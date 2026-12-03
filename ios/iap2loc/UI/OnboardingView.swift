@@ -9,6 +9,7 @@ struct OnboardingView: View {
     @State private var accepted = false
     @State private var showImporter = false
     @State private var importMessage: String?
+    @State private var showDisclaimer = false
     private let total = 5
 
     var body: some View {
@@ -49,6 +50,7 @@ struct OnboardingView: View {
         }
         // Sheets have their own navigation environment; don't inherit the static asset tint.
         .tint(AppTheme.accent)
+        .sheet(isPresented: $showDisclaimer) { DisclaimerView() }
     }
 
     private var welcome: some View {
@@ -59,7 +61,9 @@ struct OnboardingView: View {
             bullet("单点定位", detail: "点选地图、搜索地点，也可以收藏常用位置。", symbol: "mappin.and.ellipse")
             bullet("路径回放", detail: "绘制或导入路径，按设定速度移动。", symbol: "point.topleft.down.curvedto.point.bottomright.up")
             bullet("随时调整", detail: "在控制台调整海拔、精度和随机偏移。", symbol: "slider.horizontal.3")
-            Toggle("我已知悉：仅在自有设备上用于协议研究与合规测试，不用于欺诈或违反服务条款的场景。", isOn: $accepted)
+            Button("免责声明") { showDisclaimer = true }
+                .font(.footnote).accessibilityIdentifier("onboarding.disclaimer")
+            Toggle("我已阅读并知悉免责声明", isOn: $accepted)
                 .font(.footnote).padding(.top, 12)
                 .accessibilityIdentifier("onboarding.consent")
         }

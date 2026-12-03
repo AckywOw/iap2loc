@@ -1,4 +1,5 @@
 import XCTest
+import MapKit
 @testable import iap2loc
 
 final class PathPlaybackTests: XCTestCase {
@@ -128,6 +129,50 @@ final class PathPlaybackTests: XCTestCase {
 
 @MainActor
 final class ConsoleStateTests: XCTestCase {
+    func testRoadPlanRetainsEveryIntermediateStopAndClosedLoop() {
+        let points = [GeoPoint(31, 121), GeoPoint(31.001, 121.002), GeoPoint(31.003, 121.001), GeoPoint(31, 121)]
+        let plan = RoadRoutePlan(points: points, profile: .walking, speedKmh: 5)
+        XCTAssertEqual(plan.waypoints, points)
+        XCTAssertEqual(plan.transportType, .walking)
+        let repeated = RoadRoutePlan(points: [points[0], points[0], points[1], points[2]], profile: .driving, speedKmh: 60)
+        XCTAssertEqual(repeated.waypoints, Array(points.prefix(3)))
+        XCTAssertEqual(repeated.transportType, .automobile)
+    }
+
+    func testRoadPlanUsesDrivingBeyondTwoKilometersRegardlessOfSpeedProfile() {
+        let origin = GeoPoint(0, 0)
+        for profile in [PathSpeedProfile.walking, .custom] {
+            let near = RoadRoutePlan(points: [origin, GeoPoint(0, 0.0179)], profile: profile, speedKmh: 5)
+            let far = RoadRoutePlan(points: [origin, GeoPoint(0, 0.0181)], profile: profile, speedKmh: 5)
+            XCTAssertEqual(near.transportType, .walking)
+            XCTAssertEqual(far.transportType, .automobile)
+        }
+    }
+
+    func testArrivalEstimateFollowsSpeedProgressPauseAndGPXTiming() throws {
+        try withModel { model in
+            model.addRoutePoint(latitude: 0, longitude: 0)
+            model.addRoutePoint(latitude: 0, longitude: 0.001)
+            model.addRoutePoint(latitude: 0, longitude: 0.002)
+            model.setQuickParameter(\.pathSpeedKmh, value: 5)
+            model.seekRouteProgress(0.5)
+            XCTAssertEqual(try XCTUnwrap(model.pathRemainingSeconds), model.target.routeLengthMeters * 0.5 / (5 / 3.6), accuracy: 0.01)
+            model.togglePathMovement()
+            XCTAssertEqual(model.pathArrivalText, "已暂停")
+            model.togglePathMovement()
+            model.setQuickParameter(\.pathSpeedKmh, value: 0)
+            XCTAssertNil(model.pathRemainingSeconds)
+            model.route[0].timeSeconds = 0
+            model.route[1].timeSeconds = 10
+            model.route[2].timeSeconds = 110
+            model.routeDirty = true
+            model.applyDraft(quiet: true)
+            model.seekRouteProgress(0.25)
+            XCTAssertTrue(model.target.pathTimed)
+            XCTAssertEqual(try XCTUnwrap(model.pathRemainingSeconds), 105, accuracy: 0.01)
+        }
+    }
+
     private func withModel(coordinator: AccessoryCoordinator? = nil, _ body: (AppModel) throws -> Void) throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         let suite = "iap2loc-tests-" + UUID().uuidString

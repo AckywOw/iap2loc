@@ -88,7 +88,8 @@ struct PathProgressControls: View {
             HStack {
                 Text("路径进度").font(QuickControlType.label)
                 Spacer()
-                Text(String(format: "%.0f%%", progress * 100)).font(QuickControlType.value)
+                Text(String(format: "%.0f%% / %@", progress * 100, model.target.pathTravelledMeters.distanceText))
+                    .font(QuickControlType.value)
                     .accessibilityIdentifier("console.path.progress.value")
             }
             Slider(value: Binding(get: { progress }, set: { model.seekRouteProgress($0) }), in: 0...1,

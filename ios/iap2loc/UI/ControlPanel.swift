@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 enum ConsolePanelSize: Int, CaseIterable {
     case minimum, half, full
@@ -26,8 +27,6 @@ struct ControlPanel: View {
     @State private var dragStartHeight: CGFloat?
     @State private var dragOffset: CGFloat = 0
     @State private var previousRadius = 50.0
-    @State private var scrollTop: CGFloat = 0
-    @State private var scrollDragBeganAtTop: Bool?
 
     private var maximumHeight: CGFloat { min(fullHeight, max(collapsedHeight, collapsedHeight + detailsHeight + 36)) }
     private var middleHeight: CGFloat {
@@ -55,7 +54,6 @@ struct ControlPanel: View {
                 if let value = measurements[.details], value > 0 { detailsHeight = value }
                 if let value = measurements[.overview], value > 0 { overviewHeight = value }
             }
-            .onChange(of: size) { _ in scrollDragBeganAtTop = nil; scrollTop = 0 }
     }
 
     private var measuredDetails: some View {
@@ -73,11 +71,8 @@ struct ControlPanel: View {
                         if showsFullDetails { measuredDetails } else { halfOverview }
                     }
                         .padding(.horizontal, 16).padding(.top, 28).padding(.bottom, 16)
-                        .background(scrollPosition)
+                        .background(PanelScrollObserver(enabled: showsFullDetails) { setSize(.half) })
                 }
-                .coordinateSpace(name: "panel.scroll")
-                .simultaneousGesture(collapseFromScroll)
-                .onPreferenceChange(PanelScrollTop.self) { scrollTop = $0 }
                 .accessibilityIdentifier("console.panel.details")
                 VStack(spacing: 8) { primaryAction; modePicker }
                     .padding(.horizontal, 16).padding(.bottom, 12)
@@ -94,11 +89,8 @@ struct ControlPanel: View {
                     if showsFullDetails {
                         ScrollView(showsIndicators: false) {
                             measuredDetails.padding(.horizontal, 8).padding(.bottom, 24)
-                                .background(scrollPosition)
+                                .background(PanelScrollObserver(enabled: true) { setSize(.half) })
                         }
-                        .coordinateSpace(name: "panel.scroll")
-                        .simultaneousGesture(collapseFromScroll)
-                        .onPreferenceChange(PanelScrollTop.self) { scrollTop = $0 }
                         .padding(.horizontal, -8).accessibilityIdentifier("console.panel.details")
                     } else { halfOverview }
                 }
@@ -107,31 +99,6 @@ struct ControlPanel: View {
             .frame(height: size != .minimum || dragStartHeight != nil ? interactiveHeight : nil, alignment: .top)
             .clipped()
         }
-    }
-
-    private var scrollPosition: some View {
-        GeometryReader { geometry in
-            Color.clear.preference(key: PanelScrollTop.self,
-                                   value: geometry.frame(in: .named("panel.scroll")).minY)
-        }
-        .allowsHitTesting(false)
-    }
-
-    /// Only a new downward pull at the top dismisses full details. Horizontal controls keep
-    /// their gestures, and a pull can never skip the half detent.
-    private var collapseFromScroll: some Gesture {
-        DragGesture(minimumDistance: 12)
-            .onChanged { _ in
-                if scrollDragBeganAtTop == nil { scrollDragBeganAtTop = scrollTop >= -2 }
-            }
-            .onEnded { value in
-                defer { scrollDragBeganAtTop = nil }
-                if size == .full, scrollDragBeganAtTop == true,
-                   value.translation.height > 45,
-                   value.translation.height > abs(value.translation.width) * 1.4 {
-                    setSize(.half)
-                }
-            }
     }
 
     private var handle: some View {
@@ -356,33 +323,10 @@ struct ControlPanel: View {
     }
 
     private var modePicker: some View {
-        GlassGroup(spacing: 0) {
-            HStack(spacing: 4) {
-                modeOption("单点", mode: .point)
-                modeOption("路径", mode: .path)
-            }
-            .padding(3)
-            .background(AppTheme.secondary.opacity(0.08), in: Capsule())
-        }
-        .accessibilityElement(children: .contain).accessibilityIdentifier("console.mode")
-    }
-
-    private func modeOption(_ title: String, mode: TargetMode) -> some View {
-        let selected = model.draft.mode == mode
-        return Button { model.setMode(mode) } label: {
-            modeTitle(title, selected: selected)
-        }
-        .modifier(ModeSelectionStyle(selected: selected))
-        .disabled(model.modeSwitchLocked)
-        .accessibilityIdentifier("console.mode.\(mode.rawValue)")
-        .accessibilityValue(selected ? "已选中" : "未选中")
-        .buttonHint(title == "单点" ? "在指定地点保持定位" : "沿轨迹模拟移动") { model.showToast($0) }
-    }
-
-    private func modeTitle(_ title: String, selected: Bool) -> some View {
-        Text(title).font(.subheadline.weight(selected ? .semibold : .regular))
-            .foregroundStyle(selected ? AppTheme.accent : AppTheme.text)
-            .frame(maxWidth: .infinity, minHeight: 24).contentShape(Capsule())
+        NativeModePicker(selection: Binding(get: { model.draft.mode }, set: { model.setMode($0) }),
+                         locked: model.modeSwitchLocked,
+                         onLockedTap: { model.showToast("请停止定位再更改模式") })
+            .frame(maxWidth: .infinity).frame(height: 34).padding(3)
     }
 
     @ViewBuilder private var halfOverview: some View {
@@ -427,7 +371,7 @@ struct ControlPanel: View {
             HStack(spacing: 10) {
                 metric("路径点", "\(model.route.count)")
                 metric("总长", model.target.routeLengthMeters.distanceText)
-                metric("已走", model.target.pathTravelledMeters.distanceText)
+                metric("到达时间", model.pathArrivalText, id: "console.metric.arrival")
             }
             PathProgressControls(model: model)
         }
@@ -470,33 +414,129 @@ private extension LocationRunState {
 
 private enum PanelMeasurement: Hashable { case summary, details, overview }
 
-/// A native glass button keeps the title above its material when nested in the glass panel.
-private struct ModeSelectionStyle: ViewModifier {
-    let selected: Bool
-    @ViewBuilder func body(content: Content) -> some View {
-        if selected {
-            #if compiler(>=6.2)
-            if #available(iOS 26.0, *) {
-                content.buttonStyle(.glass).controlSize(.small).tint(.clear).buttonBorderShape(.capsule)
-            } else { legacy(content) }
-            #else
-            legacy(content)
-            #endif
-        } else { content.buttonStyle(.plain) }
-    }
-    private func legacy(_ content: Content) -> some View {
-        content.buttonStyle(.plain).padding(.vertical, 5).background(.ultraThinMaterial, in: Capsule())
-    }
-}
-
-private struct PanelScrollTop: PreferenceKey {
-    static let defaultValue: CGFloat = 0
-    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
-}
-
 private struct PanelMeasurements: PreferenceKey {
     static let defaultValue: [PanelMeasurement: CGFloat] = [:]
     static func reduce(value: inout [PanelMeasurement: CGFloat], nextValue: () -> [PanelMeasurement: CGFloat]) {
         value.merge(nextValue(), uniquingKeysWith: { _, latest in latest })
+    }
+}
+
+/// Both pulls must start at the top. Returning from deeper content does not count as a pull.
+struct PanelTopPullState {
+    private(set) var armed = false
+    mutating func finish(startedAtTop: Bool, endedAtTop: Bool, translation: CGPoint) -> Bool {
+        guard startedAtTop, endedAtTop, translation.y > 45,
+              translation.y > abs(translation.x) * 1.4 else { armed = false; return false }
+        if armed { armed = false; return true }
+        armed = true
+        return false
+    }
+}
+
+/// Observe the existing scroll pan; adding a competing SwiftUI drag can interrupt the native
+/// Liquid Glass tracking on segmented controls, switches and sliders inside the scroll view.
+private struct PanelScrollObserver: UIViewRepresentable {
+    var enabled: Bool
+    var onCollapse: () -> Void
+    func makeUIView(context: Context) -> PullObserverView { PullObserverView(frame: .zero) }
+    func updateUIView(_ view: PullObserverView, context: Context) {
+        view.enabled = enabled
+        view.onCollapse = onCollapse
+        if !enabled { view.state = PanelTopPullState() }
+    }
+
+    final class PullObserverView: UIView {
+        var enabled = true
+        var onCollapse: (() -> Void)?
+        var state = PanelTopPullState()
+        private weak var scroll: UIScrollView?
+        private var beganAtTop = false
+        override init(frame: CGRect) { super.init(frame: frame); isUserInteractionEnabled = false }
+        required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            if window == nil {
+                scroll?.panGestureRecognizer.removeTarget(self, action: #selector(panned(_:)))
+                scroll = nil
+            } else { attach() }
+        }
+        override func layoutSubviews() { super.layoutSubviews(); attach() }
+        private func attach() {
+            guard window != nil else { return }
+            var ancestor = superview
+            while let view = ancestor {
+                if let candidate = view as? UIScrollView {
+                    guard scroll !== candidate else { return }
+                    scroll?.panGestureRecognizer.removeTarget(self, action: #selector(panned(_:)))
+                    scroll = candidate
+                    candidate.panGestureRecognizer.addTarget(self, action: #selector(panned(_:)))
+                    return
+                }
+                ancestor = view.superview
+            }
+        }
+        private var atTop: Bool {
+            guard let scroll else { return false }
+            return scroll.contentOffset.y <= -scroll.adjustedContentInset.top + 2
+        }
+        @objc private func panned(_ pan: UIPanGestureRecognizer) {
+            guard enabled else { return }
+            switch pan.state {
+            case .began: beganAtTop = atTop
+            case .ended:
+                if state.finish(startedAtTop: beganAtTop, endedAtTop: atTop,
+                                translation: pan.translation(in: scroll)) { onCollapse?() }
+            case .cancelled, .failed: state = PanelTopPullState()
+            default: break
+            }
+        }
+    }
+}
+
+/// Keep the system segmented-control tracking and glass thumb, without disabling locked taps.
+struct NativeModePicker: UIViewRepresentable {
+    @Binding var selection: TargetMode
+    let locked: Bool
+    let onLockedTap: () -> Void
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+    func makeUIView(context: Context) -> ModeSegmentedControl {
+        let control = ModeSegmentedControl(items: ["单点", "路径"])
+        control.accessibilityIdentifier = "console.mode"
+        control.addTarget(context.coordinator, action: #selector(Coordinator.changed(_:)), for: .valueChanged)
+        return control
+    }
+    func updateUIView(_ control: ModeSegmentedControl, context: Context) {
+        context.coordinator.parent = self
+        let index = selection == .point ? 0 : 1
+        if control.selectedSegmentIndex != index { control.selectedSegmentIndex = index }
+        control.locked = locked
+        control.onLockedTap = onLockedTap
+        for (state, color) in [(UIControl.State.normal, AppTheme.text), (.selected, AppTheme.accent)] {
+            let color = UIColor(color).resolvedColor(with: control.traitCollection)
+            let font = UIFont.preferredFont(forTextStyle: .subheadline)
+            let existing = control.titleTextAttributes(for: state)
+            if existing?[.foregroundColor] as? UIColor != color || existing?[.font] as? UIFont != font {
+                control.setTitleTextAttributes([.foregroundColor: color, .font: font], for: state)
+            }
+        }
+    }
+    final class Coordinator: NSObject {
+        var parent: NativeModePicker
+        init(_ parent: NativeModePicker) { self.parent = parent }
+        @objc func changed(_ control: ModeSegmentedControl) {
+            if parent.locked {
+                control.selectedSegmentIndex = parent.selection == .point ? 0 : 1
+                parent.onLockedTap()
+            } else { parent.selection = control.selectedSegmentIndex == 0 ? .point : .path }
+        }
+    }
+}
+
+final class ModeSegmentedControl: UISegmentedControl {
+    var locked = false
+    var onLockedTap: (() -> Void)?
+    override func beginTracking(_ touch: UITouch, with event: UIEvent?) -> Bool {
+        if locked { onLockedTap?(); return false }
+        return super.beginTracking(touch, with: event)
     }
 }

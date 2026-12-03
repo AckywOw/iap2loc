@@ -4,6 +4,22 @@ import CoreLocation
 import UIKit
 import MapKit
 
+struct RoadRoutePlan {
+    let waypoints: [GeoPoint]
+    let transportType: MKDirectionsTransportType
+    init(points: [GeoPoint], profile: PathSpeedProfile, speedKmh: Double) {
+        var distinct: [GeoPoint] = []
+        for point in points {
+            if let last = distinct.last, Geo.distance(last, point) < 0.5 { continue }
+            distinct.append(point)
+        }
+        waypoints = distinct
+        let longTrip = points.first.flatMap { start in points.last.map { Geo.distance(start, $0) > 2000 } } ?? false
+        let walking = profile == .walking || (profile == .custom && speedKmh <= 10)
+        transportType = !longTrip && walking ? .walking : .automobile
+    }
+}
+
 struct SessionSnapshot: Identifiable {
     var id: String
     var label: String
@@ -175,6 +191,26 @@ final class AppModel: ObservableObject {
     }
     var modeSwitchLocked: Bool {
         accessory.isLocationDesired || (locationSessionStarted && locationState == .stopping)
+    }
+
+    var pathRemainingSeconds: Double? {
+        guard route.count >= 2, target.routeLengthMeters > 0 else { return nil }
+        let remaining = max(0, target.routeLengthMeters - target.pathTravelledMeters)
+        if remaining < 0.1 { return 0 }
+        if target.pathTimed {
+            let path = RoutePath(route)
+            return max(0, path.durationSeconds - path.time(atDistance: target.pathTravelledMeters))
+        }
+        let speed = target.resolvedPathSpeedMps
+        guard speed.isFinite, speed > 0 else { return nil }
+        return remaining / speed
+    }
+
+    var pathArrivalText: String {
+        if pathMovementPaused { return "已暂停" }
+        guard let seconds = pathRemainingSeconds else { return "—" }
+        if seconds == 0 { return "已到达" }
+        return Date().addingTimeInterval(seconds).formatted(date: .omitted, time: .shortened)
     }
     @discardableResult private func allowRouteEditing() -> Bool {
         guard !routeEditingLocked else { showToast("请停止定位后再修改路径"); return false }
@@ -719,7 +755,7 @@ final class AppModel: ObservableObject {
 
     func setMode(_ mode: TargetMode) {
         guard mode != draft.mode else { return }
-        guard !modeSwitchLocked else { showToast("请停止定位后再切换模式"); return }
+        guard !modeSwitchLocked else { showToast("请停止定位再更改模式"); return }
         if draft.mode == .point { pointTargetName = targetName } else { routeTargetName = targetName }
         endRouteSeek()
         if mode != draft.mode { invalidateRouteRequest() }
@@ -744,7 +780,7 @@ final class AppModel: ObservableObject {
     }
 
     func applyParameterDraft(_ edited: TargetDraft) {
-        guard !modeSwitchLocked || edited.mode == draft.mode else { showToast("请先停止定位再切换模式"); return }
+        guard !modeSwitchLocked || edited.mode == draft.mode else { showToast("请停止定位再更改模式"); return }
         let coordinateEdited = edited.latitude != draft.latitude || edited.longitude != draft.longitude
         draft = edited
         if coordinateEdited && draft.mode == .point { pointTargetSelected = true; targetSelected = true }
@@ -936,31 +972,30 @@ final class AppModel: ObservableObject {
 
     func fitRouteToRoads() {
         guard allowRouteEditing() else { return }
-        guard route.count >= 2, let first = route.first, let last = route.last else {
+        guard route.count >= 2 else {
             showToast("请先选择起点和终点"); return
         }
-        let closed = Geo.distance(first.point, last.point) <= 1
-        let waypoints = closed && route.count >= 3
-            ? [first.point, route[(route.count - 1) / 2].point, last.point] : [first.point, last.point]
-        requestRoadRoute(waypoints: waypoints)
+        requestRoadRoute(waypoints: route.map(\.point))
     }
 
     private func requestRoadRoute(waypoints: [GeoPoint], destinationName: String? = nil) {
         invalidateRouteRequest()
         let revision = routeRequest
         let datum = mapDatum
-        let walking = pathSpeedProfile == .walking || (pathSpeedProfile == .custom && (Double(draft.pathSpeedKmh) ?? 5) <= 10)
+        let plan = RoadRoutePlan(points: waypoints, profile: pathSpeedProfile,
+                                 speedKmh: Double(draft.pathSpeedKmh) ?? 5)
+        guard plan.waypoints.count >= 2 else { showToast("请先选择不同的路径点"); return }
         fittingRoute = true
         Task { @MainActor [weak self] in
             guard let self else { return }
             do {
                 var coordinates: [CLLocationCoordinate2D] = []
-                for (start, end) in zip(waypoints, waypoints.dropFirst()) {
+                for (start, end) in zip(plan.waypoints, plan.waypoints.dropFirst()) {
                     guard self.routeRequest == revision, !self.routeEditingLocked else { return }
                     let request = MKDirections.Request()
                     request.source = MKMapItem(placemark: MKPlacemark(coordinate: datum.map(start)))
                     request.destination = MKMapItem(placemark: MKPlacemark(coordinate: datum.map(end)))
-                    request.transportType = walking ? .walking : .automobile
+                    request.transportType = plan.transportType
                     let operation = MKDirections(request: request)
                     self.directions = operation
                     let response = try await operation.calculate()
@@ -970,7 +1005,14 @@ final class AppModel: ObservableObject {
                     }
                     var leg = [CLLocationCoordinate2D](repeating: CLLocationCoordinate2D(), count: polyline.pointCount)
                     polyline.getCoordinates(&leg, range: NSRange(location: 0, length: leg.count))
-                    coordinates.append(contentsOf: coordinates.isEmpty ? leg[...] : leg.dropFirst())
+                    if let previous = coordinates.last, let next = leg.first,
+                       Geo.distance(GeoPoint(previous.latitude, previous.longitude), GeoPoint(next.latitude, next.longitude)) < 0.5 {
+                        coordinates.append(contentsOf: leg.dropFirst())
+                    } else { coordinates.append(contentsOf: leg) }
+                    guard coordinates.count <= LocationTarget.maxRoutePoints else {
+                        throw NSError(domain: "iap2loc.route", code: 2,
+                                      userInfo: [NSLocalizedDescriptionKey: "导航路径点数超出支持范围"])
+                    }
                 }
                 guard self.routeRequest == revision else { return }
                 self.fittingRoute = false

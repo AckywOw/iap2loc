@@ -25,6 +25,9 @@ targets:
       - path: iap2loc
         excludes:
           - "Info.plist"
+          - "Resources"
+      - path: iap2loc/Resources
+        buildPhase: resources
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: io.github.d1ngtalk.iap2loc
