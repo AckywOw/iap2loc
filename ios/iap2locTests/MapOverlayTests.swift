@@ -61,8 +61,10 @@ final class MapOverlayTests: XCTestCase {
 
     func testDisclaimerIncludesTheEntireBundledBilingualDocument() throws {
         let text = try XCTUnwrap(DisclaimerDocument.text)
-        XCTAssertTrue(text.contains("第一部分：中文版"))
-        XCTAssertTrue(text.contains("Part II: English Version"))
+        XCTAssertTrue(text.contains("## 1. 软件性质"))
+        XCTAssertTrue(text.contains("## 1. Nature of the Software"))
+        XCTAssertTrue(text.contains("**Developer:** D1ngtalk"))
+        XCTAssertFalse(text.contains("[Developer Name]"))
         XCTAssertTrue(text.contains("## 9. 联系方式"))
         XCTAssertTrue(text.contains("## 9. Contact Information"))
         XCTAssertTrue(text.contains("End of Disclaimer / 声明结束"))

@@ -8,8 +8,9 @@ struct RoadRoutePlan {
     let waypoints: [GeoPoint]
     let transportType: MKDirectionsTransportType
     init(points: [GeoPoint], profile: PathSpeedProfile, speedKmh: Double) {
+        let endpoints = points.count >= 2 ? [points[0], points[points.count - 1]] : points
         var distinct: [GeoPoint] = []
-        for point in points {
+        for point in endpoints {
             if let last = distinct.last, Geo.distance(last, point) < 0.5 { continue }
             distinct.append(point)
         }
@@ -770,7 +771,7 @@ final class AppModel: ObservableObject {
         }
         targetName = mode == .point ? pointTargetName : routeTargetName
         targetSelected = mode == .point ? pointTargetSelected : !route.isEmpty
-        if !targetSelected { accessory.stopLocation() }
+        if !targetSelected && accessory.isLocationDesired { accessory.stopLocation() }
         applyDraft(quiet: true)
     }
 
@@ -977,7 +978,7 @@ final class AppModel: ObservableObject {
         guard route.count >= 2 else {
             showToast("请先选择起点和终点"); return
         }
-        requestRoadRoute(waypoints: route.map(\.point))
+        requestRoadRoute(waypoints: [route[0].point, route[route.count - 1].point])
     }
 
     private func requestRoadRoute(waypoints: [GeoPoint], destinationName: String? = nil) {

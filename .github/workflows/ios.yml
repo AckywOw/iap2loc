@@ -229,7 +229,7 @@ jobs:
           set -euo pipefail
           entries="$(unzip -Z1 iap2loc-ios-unsigned.ipa)"
           grep -qx 'Payload/iap2loc.app/iap2loc' <<< "$entries"
-          if grep -Eq '(^|/)(identity\.pk8|certificate\.p7b|identity\.enc|identity\.bin)$|(^|/)offline-mfi/' <<< "$entries"; then
+          if grep -Eq '(^|/)(identity\.pk8|certificate\.p7b|iap2loc\.identity\.enc|identity\.enc|identity\.bin)$|(^|/)offline-mfi/' <<< "$entries"; then
             echo 'the public IPA must not contain MFi material' >&2
             grep -E '(identity\.pk8|certificate\.p7b|identity\.enc|identity\.bin|offline-mfi)' <<< "$entries" >&2
             exit 1

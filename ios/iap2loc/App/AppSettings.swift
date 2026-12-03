@@ -3,6 +3,10 @@ import Combine
 
 /// App-only settings. The accessory identity and favorites stay in iap2loc.json, like on the desktop.
 final class AppSettings: ObservableObject {
+    var disclaimerReadDigest: String? {
+        get { store.string(forKey: "disclaimerReadDigest") }
+        set { store.set(newValue, forKey: "disclaimerReadDigest") }
+    }
     private enum Key {
         static let verbose = "verboseLog"
         static let probe = "endpointProbe"

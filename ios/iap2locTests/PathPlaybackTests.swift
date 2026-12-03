@@ -129,13 +129,13 @@ final class PathPlaybackTests: XCTestCase {
 
 @MainActor
 final class ConsoleStateTests: XCTestCase {
-    func testRoadPlanRetainsEveryIntermediateStopAndClosedLoop() {
+    func testRoadPlanUsesOnlyEndpointsAndRejectsZeroLengthLoop() {
         let points = [GeoPoint(31, 121), GeoPoint(31.001, 121.002), GeoPoint(31.003, 121.001), GeoPoint(31, 121)]
         let plan = RoadRoutePlan(points: points, profile: .walking, speedKmh: 5)
-        XCTAssertEqual(plan.waypoints, points)
+        XCTAssertEqual(plan.waypoints, [points[0]])
         XCTAssertEqual(plan.transportType, .walking)
         let repeated = RoadRoutePlan(points: [points[0], points[0], points[1], points[2]], profile: .driving, speedKmh: 60)
-        XCTAssertEqual(repeated.waypoints, Array(points.prefix(3)))
+        XCTAssertEqual(repeated.waypoints, [points[0], points[2]])
         XCTAssertEqual(repeated.transportType, .automobile)
     }
 
@@ -185,10 +185,29 @@ final class ConsoleStateTests: XCTestCase {
     private final class PathDriver: AccessorySessionManaging {
         var snapshots: [SessionSnapshot] = []
         var deferClose = false
+        var closeCount = 0
         var completion: (() -> Void)?
         func open(rate: Int, completion: @escaping () -> Void) { completion() }
         func close(completion: @escaping () -> Void) {
+            closeCount += 1
             if deferClose { self.completion = completion } else { completion() }
+        }
+    }
+
+    func testEmptyModeChangesDoNotStopAnIdleAccessoryOrFlashStoppingState() throws {
+        let driver = PathDriver()
+        let coordinator = AccessoryCoordinator(driver: driver, unavailableReason: { nil }, startReporting: {}, stopReporting: {})
+        try withModel(coordinator: coordinator) { model in
+            let original = driver.closeCount
+            for _ in 0..<4 {
+                model.setMode(.path)
+                XCTAssertEqual(model.locationState, .idle)
+                XCTAssertFalse(model.targetSelected)
+                model.setMode(.point)
+                XCTAssertEqual(model.locationState, .idle)
+                XCTAssertFalse(model.targetSelected)
+            }
+            XCTAssertEqual(driver.closeCount, original)
         }
     }
 

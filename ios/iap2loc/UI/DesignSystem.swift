@@ -39,17 +39,17 @@ extension View {
     }
 
     @ViewBuilder
-    func locationActionStyle(destructive: Bool = false) -> some View {
+    func locationActionStyle(destructive: Bool = false, enabled: Bool = true) -> some View {
         #if compiler(>=6.2)
         if #available(iOS 26.0, *) {
-            self.buttonStyle(.glassProminent).tint(destructive ? AppTheme.error : AppTheme.accent)
+            self.buttonStyle(.glassProminent).tint(enabled ? (destructive ? AppTheme.error : AppTheme.accent) : AppTheme.secondary.opacity(0.22))
                 .controlSize(.large).buttonBorderShape(.capsule)
         } else {
-            self.buttonStyle(.borderedProminent).tint(destructive ? AppTheme.error : AppTheme.accent)
+            self.buttonStyle(.borderedProminent).tint(enabled ? (destructive ? AppTheme.error : AppTheme.accent) : AppTheme.secondary.opacity(0.22))
                 .controlSize(.large).buttonBorderShape(.capsule)
         }
         #else
-        self.buttonStyle(.borderedProminent).tint(destructive ? AppTheme.error : AppTheme.accent)
+        self.buttonStyle(.borderedProminent).tint(enabled ? (destructive ? AppTheme.error : AppTheme.accent) : AppTheme.secondary.opacity(0.22))
             .controlSize(.large).buttonBorderShape(.capsule)
         #endif
     }

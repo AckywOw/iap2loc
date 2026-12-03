@@ -25,9 +25,14 @@ PATH = {"testPathControlsAndClear", "testConsoleSelectionPathAndSearch",
 NEW_POINT = {"testFreshLaunchAndMapStyles", "testPointSelectionAfterOffsetEdits",
              "testFirstOnboardingCompletionAllowsImmediateMapPicking"}
 TRANSFER = {"testConfigurationTransferEntries"}
-GUIDE = {"testOnboardingLight", "testOnboardingDark"}
+GUIDE = {"testOnboardingLight", "testOnboardingDark", "testAAAOnboardingBlocksConsentAndCloseUntilDisclaimerRead"}
 DISCLAIMER = {"testDisclaimerLinksOpenTheBundledDocument"}
 DEPENDENCIES = {
+    "UI/DesignSystem.swift": MAP | CONSOLE | QUICK | PATH | NEW_POINT,
+    "App/AppSettings.swift": GUIDE | DISCLAIMER,
+    "App/IdentityStore.swift": GUIDE | {"testLogsAndSettings", "testUnavailableEndpointFeedback"},
+    "Core/IdentitySource.swift": GUIDE | {"testLogsAndSettings", "testUnavailableEndpointFeedback"},
+    "Core/ProvisionedIdentity.swift": GUIDE | {"testLogsAndSettings", "testUnavailableEndpointFeedback"},
     "UI/ControlPanel.swift": QUICK | CONSOLE | PATH | NEW_POINT,
     "UI/LocationQuickControls.swift": QUICK | CONSOLE | PATH | NEW_POINT,
     "UI/ConsoleView.swift": MAP | CONSOLE | QUICK | PATH | NEW_POINT,

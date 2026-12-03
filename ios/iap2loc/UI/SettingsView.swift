@@ -121,7 +121,9 @@ struct SettingsView: View {
                 })
             }
             .sheet(isPresented: $showHelp) { HelpView() }
-            .sheet(isPresented: $showDisclaimer) { DisclaimerView() }
+            .sheet(isPresented: $showDisclaimer) {
+                DisclaimerView { model.settings.disclaimerReadDigest = DisclaimerDocument.revision }
+            }
             .sheet(isPresented: $showDiagnostics) {
                 NavigationStack {
                     ScrollView {
@@ -148,7 +150,8 @@ struct SettingsView: View {
                     model.showToast("已删除 MFi 身份")
                 }
             } message: {
-                Text("删除后，新建会话将无法进行 MFi 认证。你可以随时重新导入。")
+                Text(model.identity.hasProvisionedIdentity ? "删除后将恢复使用内置身份，也可以随时重新导入。"
+                     : "删除后，新建会话将无法进行 MFi 认证。你可以随时重新导入。")
             }
         }
     }
@@ -169,6 +172,7 @@ struct SettingsView: View {
     // MARK: - Identity
 
     private var mfiStatus: String {
+        if model.identity.usingProvisioned && model.identity.hasValidCredentials() { return "使用内置身份" }
         if model.identity.report?.keyMatchesCertificate == false { return "不匹配" }
         if model.identity.reportError != nil { return "需检查" }
         if model.identity.report?.keyMatchesCertificate == true { return "已匹配" }
@@ -213,7 +217,15 @@ struct SettingsView: View {
 
     // MARK: - MFi
 
-    private var mfiSection: some View {
+    @ViewBuilder private var mfiSection: some View {
+        if model.identity.usingProvisioned {
+            Section {
+                LabeledContent("当前身份", value: "使用内置身份")
+                if let description = model.identity.provisionedDescription {
+                    Text(description).font(.footnote).foregroundStyle(AppTheme.secondary)
+                }
+            }
+        }
         Section {
             HStack {
                 Text("认证材料")
@@ -372,7 +384,11 @@ private struct BrandFooter: View {
                     .monospacedDigit()
                     .foregroundStyle(AppTheme.secondary)
                     .accessibilityIdentifier("settings.version")
-                Button("免责声明", action: onDisclaimer)
+                Button(action: onDisclaimer) {
+                    (Text("使用本软件表示您已阅读并接受 ").foregroundColor(AppTheme.secondary) +
+                     Text("免责声明").foregroundColor(AppTheme.accent).underline())
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                     .font(.caption2)
                     .foregroundStyle(AppTheme.accent)
                     .accessibilityIdentifier("settings.disclaimer")

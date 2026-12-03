@@ -16,6 +16,12 @@ protocol IdentityProvider: AnyObject {
     func prime()
 }
 
+/// Optional metadata for a distribution-supplied identity provider.
+protocol ProvisionedIdentityProvider: IdentityProvider {
+    var report: IdentityReport? { get }
+    var statusDescription: String { get }
+}
+
 enum IdentitySource {
     static var provider: IdentityProvider?
 

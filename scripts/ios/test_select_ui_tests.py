@@ -38,7 +38,7 @@ class SelectionTests(unittest.TestCase):
         self.assertTrue(broad["run_all_ui"])
 
     def test_shared_or_unknown_ui_selects_all(self):
-        for path in ["ios/iap2loc/UI/DesignSystem.swift", "ios/iap2loc/UI/NewScreen.swift",
+        for path in ["ios/iap2loc/UI/NewScreen.swift",
                      "ios/project.yml", "ios/iap2loc/Info.plist"]:
             plan = selection.select([path], SOURCE)
             self.assertEqual(len(plan["selected_tests"]), plan["available_count"], path)

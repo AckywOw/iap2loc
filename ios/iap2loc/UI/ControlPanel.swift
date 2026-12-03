@@ -27,6 +27,7 @@ struct ControlPanel: View {
     @State private var dragStartHeight: CGFloat?
     @State private var dragOffset: CGFloat = 0
     @State private var previousRadius = 50.0
+    @State private var topPullState = PanelTopPullState()
 
     private var maximumHeight: CGFloat { min(fullHeight, max(collapsedHeight, collapsedHeight + detailsHeight + 36)) }
     private var middleHeight: CGFloat {
@@ -54,6 +55,7 @@ struct ControlPanel: View {
                 if let value = measurements[.details], value > 0 { detailsHeight = value }
                 if let value = measurements[.overview], value > 0 { overviewHeight = value }
             }
+            .onChange(of: size) { _ in topPullState = PanelTopPullState() }
     }
 
     private var measuredDetails: some View {
@@ -71,7 +73,7 @@ struct ControlPanel: View {
                         if showsFullDetails { measuredDetails } else { halfOverview }
                     }
                         .padding(.horizontal, 16).padding(.top, 28).padding(.bottom, 16)
-                        .background(PanelScrollObserver(enabled: showsFullDetails) { setSize(.half) })
+                        .background(PanelScrollObserver(enabled: showsFullDetails, onPull: finishTopPull))
                 }
                 .accessibilityIdentifier("console.panel.details")
                 VStack(spacing: 8) { primaryAction; modePicker }
@@ -89,7 +91,7 @@ struct ControlPanel: View {
                     if showsFullDetails {
                         ScrollView(showsIndicators: false) {
                             measuredDetails.padding(.horizontal, 8).padding(.bottom, 24)
-                                .background(PanelScrollObserver(enabled: true) { setSize(.half) })
+                                .background(PanelScrollObserver(enabled: true, onPull: finishTopPull))
                         }
                         .padding(.horizontal, -8).accessibilityIdentifier("console.panel.details")
                     } else { halfOverview }
@@ -98,6 +100,13 @@ struct ControlPanel: View {
             .padding(.horizontal, 16).padding(.top, 28).padding(.bottom, 12)
             .frame(height: size != .minimum || dragStartHeight != nil ? interactiveHeight : nil, alignment: .top)
             .clipped()
+        }
+    }
+
+    private func finishTopPull(_ beganAtTop: Bool, _ translation: CGPoint) {
+        guard size == .full else { return }
+        if topPullState.finish(startedAtTop: beganAtTop, endedAtTop: beganAtTop, translation: translation) {
+            setSize(.half)
         }
     }
 
@@ -261,14 +270,18 @@ struct ControlPanel: View {
             } label: {
                 Label(model.locationState.isFailed ? "重新连接" : "启动定位", systemImage: "play.fill")
                     .font(.headline)
-                    .foregroundStyle(model.targetSelected ? AppTheme.onAccent : AppTheme.secondary)
+                    .foregroundStyle(canStartLocation ? AppTheme.onAccent : AppTheme.secondary)
                     .frame(maxWidth: .infinity, minHeight: 32)
             }
-            .locationActionStyle()
-            .disabled(!model.targetSelected || (model.draft.mode == .path && model.route.count < 2))
+            .locationActionStyle(enabled: canStartLocation)
+            .disabled(!canStartLocation)
             .accessibilityIdentifier("console.start")
             .buttonHint("启动定位，路径在系统采信后开始前进") { model.showToast($0) }
         }
+    }
+
+    private var canStartLocation: Bool {
+        model.targetSelected && (model.draft.mode != .path || model.route.count >= 2)
     }
 
     private var stopButton: some View {
@@ -438,18 +451,16 @@ struct PanelTopPullState {
 /// Liquid Glass tracking on segmented controls, switches and sliders inside the scroll view.
 private struct PanelScrollObserver: UIViewRepresentable {
     var enabled: Bool
-    var onCollapse: () -> Void
+    var onPull: (Bool, CGPoint) -> Void
     func makeUIView(context: Context) -> PullObserverView { PullObserverView(frame: .zero) }
     func updateUIView(_ view: PullObserverView, context: Context) {
         view.enabled = enabled
-        view.onCollapse = onCollapse
-        if !enabled { view.state = PanelTopPullState() }
+        view.onPull = onPull
     }
 
     final class PullObserverView: UIView {
         var enabled = true
-        var onCollapse: (() -> Void)?
-        var state = PanelTopPullState()
+        var onPull: ((Bool, CGPoint) -> Void)?
         private weak var scroll: UIScrollView?
         private var beganAtTop = false
         override init(frame: CGRect) { super.init(frame: frame); isUserInteractionEnabled = false }
@@ -483,11 +494,14 @@ private struct PanelScrollObserver: UIViewRepresentable {
         @objc private func panned(_ pan: UIPanGestureRecognizer) {
             guard enabled else { return }
             switch pan.state {
-            case .began: beganAtTop = atTop
+            case .began:
+                // Pan recognition begins after several pixels of movement. Reconstruct the
+                // initial offset, rather than counting a bounce as a third pull.
+                let initialOffset = (scroll?.contentOffset.y ?? 0) + pan.translation(in: scroll).y
+                beganAtTop = initialOffset <= -(scroll?.adjustedContentInset.top ?? 0) + 12
             case .ended:
-                if state.finish(startedAtTop: beganAtTop, endedAtTop: atTop,
-                                translation: pan.translation(in: scroll)) { onCollapse?() }
-            case .cancelled, .failed: state = PanelTopPullState()
+                onPull?(beganAtTop, pan.translation(in: scroll))
+            case .cancelled, .failed: onPull?(false, .zero)
             default: break
             }
         }

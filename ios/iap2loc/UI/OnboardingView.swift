@@ -10,6 +10,8 @@ struct OnboardingView: View {
     @State private var showImporter = false
     @State private var importMessage: String?
     @State private var showDisclaimer = false
+    @State private var hasReadDisclaimer = false
+    @State private var showReadWarning = false
     private let total = 5
 
     var body: some View {
@@ -30,7 +32,11 @@ struct OnboardingView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("关闭", action: onFinish)
+                    Button("关闭") {
+                        guard hasReadDisclaimer else { showReadWarning = true; return }
+                        onFinish()
+                    }
+                    .accessibilityIdentifier("onboarding.close")
                 }
             }
             .fileImporter(isPresented: $showImporter, allowedContentTypes: [.data, .item],
@@ -50,7 +56,15 @@ struct OnboardingView: View {
         }
         // Sheets have their own navigation environment; don't inherit the static asset tint.
         .tint(AppTheme.accent)
-        .sheet(isPresented: $showDisclaimer) { DisclaimerView() }
+        .interactiveDismissDisabled(!hasReadDisclaimer)
+        .alert("请完整阅读免责声明", isPresented: $showReadWarning) { Button("好", role: .cancel) {} }
+        .onAppear { hasReadDisclaimer = model.settings.disclaimerReadDigest == DisclaimerDocument.revision }
+        .sheet(isPresented: $showDisclaimer) {
+            DisclaimerView {
+                hasReadDisclaimer = true
+                model.settings.disclaimerReadDigest = DisclaimerDocument.revision
+            }
+        }
     }
 
     private var welcome: some View {
@@ -63,14 +77,24 @@ struct OnboardingView: View {
             bullet("随时调整", detail: "在控制台调整海拔、精度和随机偏移。", symbol: "slider.horizontal.3")
             Button("免责声明") { showDisclaimer = true }
                 .font(.footnote).accessibilityIdentifier("onboarding.disclaimer")
-            Toggle("我已阅读并知悉免责声明", isOn: $accepted)
+            Toggle("我已阅读并知悉免责声明", isOn: Binding(get: { accepted }, set: { value in
+                guard hasReadDisclaimer else { showReadWarning = true; return }
+                accepted = value
+                model.settings.disclaimerAccepted = value
+            }))
                 .font(.footnote).padding(.top, 12)
                 .accessibilityIdentifier("onboarding.consent")
         }
     }
 
     private var identityPage: some View {
-        pageScaffold(title: "导入 MFi 身份", subtitle: "开始前，准备与你的配件相匹配的私钥和证书。iap2loc 不提供身份文件。") {
+        pageScaffold(title: "导入 MFi 身份", subtitle: model.identity.usingProvisioned
+                     ? "未导入自定义身份时使用内置身份，也可以从文件导入配套的私钥和证书。"
+                     : "开始前，准备与你的配件相匹配的私钥和证书。iap2loc 不提供身份文件。") {
+            if model.identity.usingProvisioned {
+                Label("使用内置身份", systemImage: "checkmark.shield")
+                    .font(.subheadline).foregroundStyle(AppTheme.accent)
+            }
             VStack(spacing: 0) {
                 identityRow("私钥", file: "identity.pk8", ready: model.identity.hasKey)
                 Divider().padding(.vertical, 12)
@@ -148,6 +172,8 @@ struct OnboardingView: View {
             }
             Button {
                 if page == total - 1 {
+                    guard hasReadDisclaimer else { showReadWarning = true; return }
+                    guard accepted else { page = 0; model.showToast("请勾选已阅读免责声明"); return }
                     onFinish()
                     if model.reporter.status == .notDetermined { model.reporter.requestPermission() }
                 } else { withAnimation { page += 1 } }
@@ -162,6 +188,7 @@ struct OnboardingView: View {
         }
         .controlSize(.large).buttonBorderShape(.automatic)
         .padding(16).background(AppTheme.background)
+        .onChange(of: page) { value in if value > 0 && !accepted { page = 0 } }
     }
 
     private func pageScaffold<Content: View>(title: String, subtitle: String,

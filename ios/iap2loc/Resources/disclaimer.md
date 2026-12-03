@@ -3,13 +3,11 @@
 
 **Application:** iap2loc  
 **License:** GNU General Public License v3.0 (GPL-3.0)  
-**Developer:** [Developer Name]  
-**Effective Date:** [YYYY-MM-DD]  
-**Repository:** [GitHub Repository URL]
+**Developer:** D1ngtalk
+**Effective Date:** 2026-12-01  
+**Repository:** https://github.com/D1ngtalk/iap2loc
 
 ---
-
-# 第一部分：中文版
 
 ## 1. 软件性质
 
@@ -133,13 +131,11 @@ Apple、iOS、MapKit、MFi 及其他相关商标均归其各自权利人所有�
 
 如对本软件、开源许可证或本声明存在疑问，请通过以下方式联系：
 
-- 项目地址：[GitHub Repository URL]
-- 开发者：[Developer Name]
-- 联系邮箱：[Email Address]
+- 项目地址：https://github.com/D1ngtalk/iap2loc
+- 开发者：D1ngtalk
+- 联系邮箱：d1ngtalk@outlook.com
 
 ---
-
-# Part II: English Version
 
 # Disclaimer and Safety Notice
 
@@ -267,9 +263,9 @@ Unless expressly stated otherwise, this Software is not an official product deve
 
 For questions regarding the Software, its open-source license, or this Disclaimer, please contact:
 
-- Repository: [GitHub Repository URL]
-- Developer: [Developer Name]
-- Email: [Email Address]
+- Repository: https://github.com/D1ngtalk/iap2loc
+- Developer: D1ngtalk
+- Email: d1ngtalk@outlook.com
 
 ---
 

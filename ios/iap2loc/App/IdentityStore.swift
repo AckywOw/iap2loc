@@ -14,6 +14,10 @@ final class IdentityStore: ObservableObject, IdentityProvider {
 
     let directory: URL
     private let fileManager = FileManager.default
+    private let provisioned: ProvisionedIdentityProvider?
+    var hasProvisionedIdentity: Bool { provisioned != nil }
+    @Published private(set) var usingProvisioned = false
+    var provisionedDescription: String? { usingProvisioned ? provisioned?.statusDescription : nil }
 
     @Published private(set) var hasKey = false
     @Published private(set) var hasCertificate = false
@@ -27,7 +31,7 @@ final class IdentityStore: ObservableObject, IdentityProvider {
     var isComplete: Bool { hasKey && hasCertificate }
 
     func hasValidCredentials(at now: Date = Date()) -> Bool {
-        isComplete && reportError == nil && report?.keyMatchesCertificate == true &&
+        (isComplete || usingProvisioned) && reportError == nil && report?.keyMatchesCertificate == true &&
             report?.certificates.isEmpty == false &&
             report?.certificates.allSatisfy { $0.isValid(at: now) } == true
     }
@@ -38,14 +42,16 @@ final class IdentityStore: ObservableObject, IdentityProvider {
         return nil
     }
 
-    init(directory: URL) {
+    init(directory: URL, provisioned: ProvisionedIdentityProvider? = ProvisionedIdentity.load()) {
         self.directory = directory
+        self.provisioned = provisioned
         refresh()
     }
 
     var name: String { "imported" }
 
     var warning: String? {
+        if usingProvisioned { return provisioned?.warning }
         if let missingFile {
             return "自定义 MFi 身份尚未完整导入，还需要 \(missingFile)。当前仍可连接和识别，但认证不会通过。"
         }
@@ -67,6 +73,15 @@ final class IdentityStore: ObservableObject, IdentityProvider {
         hasCertificate = fileManager.fileExists(atPath: certificateURL.path)
         report = nil
         reportError = nil
+        usingProvisioned = false
+
+        if !hasKey && !hasCertificate, let provisioned {
+            provisioned.prime()
+            usingProvisioned = true
+            report = provisioned.report
+            reportError = provisioned.warning
+            return
+        }
 
         guard isComplete else { return }
         do {
@@ -81,8 +96,10 @@ final class IdentityStore: ObservableObject, IdentityProvider {
     func resolve(_ directory: String?) throws -> ResolvedIdentity {
         if let directory, !directory.isEmpty {
             let url = URL(fileURLWithPath: directory)
+            if !fileManager.fileExists(atPath: url.path), let provisioned { return try provisioned.resolve(nil) }
             return ResolvedIdentity(signer: try MfiSigner.load(directory: url), description: "文件 \(url.path)")
         }
+        if !hasKey && !hasCertificate, let provisioned { return try provisioned.resolve(nil) }
         guard isComplete else { return ResolvedIdentity(signer: nil, description: "无") }
         return ResolvedIdentity(signer: try MfiSigner.load(directory: self.directory), description: "已导入的 MFi 身份")
     }

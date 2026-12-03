@@ -208,6 +208,7 @@ final class InterfaceTests: XCTestCase {
         reveal(entry)
         entry.tap()
         XCTAssertTrue(app.navigationBars["新手引导 1/5"].waitForExistence(timeout: 5))
+        readOnboardingDisclaimer()
         let consent = app.switches["onboarding.consent"]
         reveal(consent)
         let native = consent.switches.firstMatch
@@ -240,6 +241,48 @@ final class InterfaceTests: XCTestCase {
         capture("\(prefix)-onboarding-system-location")
         app.buttons["onboarding.next"].tap()
         XCTAssertTrue(app.buttons["settings.onboarding"].waitForExistence(timeout: 5))
+    }
+
+    private func finishReadingDisclaimer() {
+        let end = app.staticTexts["disclaimer.end"]
+        let scroll = app.scrollViews["disclaimer.scroll"]
+        for _ in 0..<24 {
+            if end.exists && end.isHittable { scroll.swipeUp(velocity: .slow); break }
+            scroll.swipeUp(velocity: .fast)
+        }
+        XCTAssertTrue(end.isHittable, "the full disclaimer must be scrolled to its end")
+        let read = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "已阅读"), object: app.buttons["disclaimer.done"])
+        XCTAssertEqual(XCTWaiter.wait(for: [read], timeout: 5), .completed)
+    }
+
+    private func readOnboardingDisclaimer() {
+        let link = app.buttons["onboarding.disclaimer"]
+        reveal(link)
+        link.tap()
+        XCTAssertTrue(app.buttons["disclaimer.done"].waitForExistence(timeout: 5))
+        finishReadingDisclaimer()
+        app.buttons["disclaimer.done"].tap()
+    }
+
+    func testAAAOnboardingBlocksConsentAndCloseUntilDisclaimerRead() {
+        launch(extra: ["-onboardingDone", "NO"])
+        app.buttons["onboarding.close"].tap()
+        let alert = app.alerts["请完整阅读免责声明"]
+        XCTAssertTrue(alert.waitForExistence(timeout: 5))
+        alert.buttons["好"].tap()
+        let toggle = app.switches["onboarding.consent"]
+        reveal(toggle)
+        toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.94, dy: 0.5)).tap()
+        XCTAssertTrue(alert.waitForExistence(timeout: 5))
+        alert.buttons["好"].tap()
+        XCTAssertFalse(app.buttons["onboarding.next"].isEnabled)
+        readOnboardingDisclaimer()
+        reveal(toggle)
+        toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.94, dy: 0.5)).tap()
+        XCTAssertTrue(app.buttons["onboarding.next"].isEnabled)
+        capture("53-disclaimer-reading-required")
+        app.buttons["onboarding.close"].tap()
+        XCTAssertTrue(app.buttons["console.status"].waitForExistence(timeout: 5))
     }
 
     func testOnboardingLight() { checkOnboarding(appearance: "light", prefix: "31") }
@@ -525,6 +568,7 @@ final class InterfaceTests: XCTestCase {
     func testFirstOnboardingCompletionAllowsImmediateMapPicking() {
         launch(extra: ["-onboardingDone", "NO"])
         XCTAssertTrue(app.navigationBars["新手引导 1/5"].waitForExistence(timeout: 10))
+        readOnboardingDisclaimer()
         let consent = app.switches["onboarding.consent"]
         reveal(consent)
         let native = consent.children(matching: .switch).firstMatch
@@ -563,6 +607,7 @@ final class InterfaceTests: XCTestCase {
         link.tap()
         XCTAssertTrue(app.staticTexts["iap2loc 免责声明与安全须知"].waitForExistence(timeout: 5))
         capture("50-disclaimer-onboarding")
+        finishReadingDisclaimer()
         app.buttons["disclaimer.done"].tap()
         XCTAssertTrue(app.buttons["onboarding.next"].waitForExistence(timeout: 5))
         app.buttons["关闭"].tap()
