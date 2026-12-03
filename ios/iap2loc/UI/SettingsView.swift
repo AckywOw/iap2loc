@@ -12,6 +12,7 @@ struct SettingsView: View {
     @State private var advanced = false
     @State private var importMessage: String?
     @State private var confirmDelete = false
+    @State private var showDisclaimer = false
 
     var body: some View {
         NavigationStack {
@@ -83,7 +84,7 @@ struct SettingsView: View {
                     }
                 }
                 Section {
-                    BrandFooter()
+                    BrandFooter(onDisclaimer: { showDisclaimer = true })
                         .listRowBackground(Color.clear)
                         .listRowSeparator(.hidden)
                 }
@@ -120,6 +121,7 @@ struct SettingsView: View {
                 })
             }
             .sheet(isPresented: $showHelp) { HelpView() }
+            .sheet(isPresented: $showDisclaimer) { DisclaimerView() }
             .sheet(isPresented: $showDiagnostics) {
                 NavigationStack {
                     ScrollView {
@@ -351,7 +353,7 @@ struct SettingsView: View {
 
 /// Bottom brand signature: the formal icon beside the name, running version and disclaimer.
 private struct BrandFooter: View {
-    @State private var showDisclaimer = false
+    var onDisclaimer: () -> Void
     var body: some View {
         HStack(alignment: .center, spacing: 14) {
             Image("BrandMark")
@@ -370,7 +372,7 @@ private struct BrandFooter: View {
                     .monospacedDigit()
                     .foregroundStyle(AppTheme.secondary)
                     .accessibilityIdentifier("settings.version")
-                Button("免责声明") { showDisclaimer = true }
+                Button("免责声明", action: onDisclaimer)
                     .font(.caption2)
                     .foregroundStyle(AppTheme.accent)
                     .accessibilityIdentifier("settings.disclaimer")
@@ -379,7 +381,6 @@ private struct BrandFooter: View {
             Spacer(minLength: 0)
         }
         .padding(.vertical, 6)
-        .sheet(isPresented: $showDisclaimer) { DisclaimerView() }
     }
 }
 

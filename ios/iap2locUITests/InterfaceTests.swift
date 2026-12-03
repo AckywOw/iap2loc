@@ -254,8 +254,12 @@ final class InterfaceTests: XCTestCase {
         // Inspect the transient toast before issuing extra remote snapshot queries.
         let hint = app.staticTexts
             .matching(NSPredicate(format: "label CONTAINS %@", "双击使用当前位置")).firstMatch
-        if !hint.waitForExistence(timeout: 2) { app.buttons["console.device"].tap() }
-        XCTAssertTrue(hint.waitForExistence(timeout: 5))
+        var hintShown = hint.waitForExistence(timeout: 2)
+        if !hintShown {
+            app.buttons["console.device"].tap()
+            hintShown = hint.waitForExistence(timeout: 5)
+        }
+        XCTAssertTrue(hintShown)
         XCTAssertEqual(target.label, previous, "single tap must not replace the selected coordinate")
         capture("33-location-single-tap")
     }
@@ -367,7 +371,12 @@ final class InterfaceTests: XCTestCase {
                 reveal(toggle)
                 (native.exists ? native : toggle).coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
             }
-            XCTAssertTrue(field.waitForExistence(timeout: 5), "enabling the native switch must reveal its range fields")
+            let expanded = field.waitForExistence(timeout: 5)
+            if !expanded {
+                print("Random toggle: \(toggle.debugDescription)")
+                capture("random-range-switch-not-applied")
+            }
+            XCTAssertTrue(expanded, "enabling the native switch must reveal its range fields")
         }
         for (id, value) in [("高度最小", 5.0), ("高度最大", 20.0), ("精度最小", 3.0), ("精度最大", 12.0)] {
             let field = app.textFields["config.field.\(id)"]

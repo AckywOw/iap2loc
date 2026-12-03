@@ -1,18 +1,21 @@
 import SwiftUI
 import UIKit
+import Combine
 
 /// Everything that used to be spread over the long console page: coordinates, motion, NMEA quality,
 /// jitter and the reporting interval. Grouped as a native form so it reads like Settings, not like a
 /// second control panel.
 struct TargetConfigSheet: View {
-    @ObservedObject var model: AppModel
+    let model: AppModel
     @Environment(\.dismiss) private var dismiss
     @State private var draft: TargetDraft
     @State private var invalidCoordinates = false
+    @State private var editingLocked: Bool
 
     @MainActor init(model: AppModel) {
         self.model = model
         _draft = State(initialValue: model.draft)
+        _editingLocked = State(initialValue: model.routeEditingLocked)
     }
 
     var body: some View {
@@ -26,8 +29,8 @@ struct TargetConfigSheet: View {
                     }
                 }
                 Section {
-                    field("纬度", text: $draft.latitude, keyboard: .numbersAndPunctuation).disabled(model.routeEditingLocked)
-                    field("经度", text: $draft.longitude, keyboard: .numbersAndPunctuation).disabled(model.routeEditingLocked)
+                    field("纬度", text: $draft.latitude, keyboard: .numbersAndPunctuation).disabled(editingLocked)
+                    field("经度", text: $draft.longitude, keyboard: .numbersAndPunctuation).disabled(editingLocked)
                     field("海拔 m", text: $draft.altitude, keyboard: .numbersAndPunctuation,
                           prompt: "留空 = 0")
                     field("精度 m", text: $draft.accuracy, keyboard: .numbersAndPunctuation,
@@ -106,6 +109,10 @@ struct TargetConfigSheet: View {
             }
         }
         .presentationDetents([.large])
+        // This editor owns a local draft. Rebuild it for lock changes, not every streamed fix:
+        // periodic whole-form updates can interrupt native switch/segmented tracking.
+        .onReceive(model.objectWillChange.receive(on: RunLoop.main)
+            .map { _ in model.routeEditingLocked }.removeDuplicates()) { editingLocked = $0 }
         .onChange(of: draft.latitude) { _ in invalidCoordinates = false }
         .onChange(of: draft.longitude) { _ in invalidCoordinates = false }
     }

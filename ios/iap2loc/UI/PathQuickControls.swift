@@ -12,12 +12,10 @@ struct PathQuickControls: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
-            Picker("循环模式", selection: Binding(get: { model.draft.pathLoop },
-                                                   set: { model.setQuickFlag(\.pathLoop, value: $0) })) {
-                Text("路径循环").tag(true)
-                Text("到终点停止").tag(false)
-            }
-            .pickerStyle(.segmented).accessibilityIdentifier("console.path.loop")
+            NativeSegmentPicker(options: [("路径循环", true), ("到终点停止", false)],
+                selection: Binding(get: { model.draft.pathLoop }, set: { model.setQuickFlag(\.pathLoop, value: $0) }),
+                identifier: "console.path.loop")
+                .frame(height: 34)
             if model.target.pathTimed {
                 Text("按 GPX 时间戳回放；改用设定速度后可调整速度与抖动。")
                     .font(.caption).foregroundStyle(AppTheme.secondary)
@@ -26,10 +24,10 @@ struct PathQuickControls: View {
                     .disabled(model.routeEditingLocked)
                     .buttonHint("改用滑动条设定速度") { model.showToast($0) }
             } else {
-                Picker("行走、驾车或自定义", selection: Binding(get: { model.pathSpeedProfile }, set: { model.choosePathSpeedProfile($0) })) {
-                    ForEach(PathSpeedProfile.allCases) { profile in Text(profile.title).tag(profile) }
-                }
-                .pickerStyle(.segmented).accessibilityIdentifier("console.path.speedMode")
+                NativeSegmentPicker(options: PathSpeedProfile.allCases.map { ($0.title, $0) },
+                    selection: Binding(get: { model.pathSpeedProfile }, set: { model.choosePathSpeedProfile($0) }),
+                    identifier: "console.path.speedMode")
+                    .frame(height: 34)
                 HStack {
                     Text("设定速度").font(QuickControlType.label)
                     Spacer()

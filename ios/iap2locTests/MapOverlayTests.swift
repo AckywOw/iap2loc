@@ -23,7 +23,8 @@ final class MapOverlayTests: XCTestCase {
         var selection = TargetMode.point
         var feedback = 0
         let binding = Binding(get: { selection }, set: { selection = $0 })
-        let picker = NativeModePicker(selection: binding, locked: true, onLockedTap: { feedback += 1 })
+        let options = [("单点", TargetMode.point), ("路径", .path)]
+        let picker = NativeSegmentPicker(options: options, selection: binding, identifier: "test", locked: true, onLockedTap: { feedback += 1 })
         let coordinator = picker.makeCoordinator()
         let control = ModeSegmentedControl(items: ["单点", "路径"])
         XCTAssertTrue(control.isEnabled)
@@ -32,10 +33,30 @@ final class MapOverlayTests: XCTestCase {
         XCTAssertEqual(selection, .point)
         XCTAssertEqual(control.selectedSegmentIndex, 0)
         XCTAssertEqual(feedback, 1)
-        coordinator.parent = NativeModePicker(selection: binding, locked: false, onLockedTap: {})
+        coordinator.parent = NativeSegmentPicker(options: options, selection: binding, identifier: "test")
         control.selectedSegmentIndex = 1
         coordinator.changed(control)
         XCTAssertEqual(selection, .path)
+    }
+
+    func testNativeSegmentsPreserveTrackingPreviewAcrossUnchangedModelRefreshes() {
+        var selection = true
+        let picker = NativeSegmentPicker(options: [("循环", true), ("停止", false)],
+            selection: Binding(get: { selection }, set: { selection = $0 }), identifier: "test")
+        let coordinator = picker.makeCoordinator()
+        let control = ModeSegmentedControl(items: ["循环", "停止"])
+        coordinator.synchronizeSelection(on: control)
+        XCTAssertEqual(control.selectedSegmentIndex, 0)
+        control.selectedSegmentIndex = 1 // UIKit is previewing the drag; no valueChanged yet.
+        coordinator.synchronizeSelection(on: control)
+        XCTAssertEqual(control.selectedSegmentIndex, 1, "a location refresh must not reset the thumb")
+        coordinator.changed(control)
+        coordinator.synchronizeSelection(on: control)
+        XCTAssertFalse(selection)
+        XCTAssertEqual(control.selectedSegmentIndex, 1)
+        selection = true // An actual external edit must still update the native control.
+        coordinator.synchronizeSelection(on: control)
+        XCTAssertEqual(control.selectedSegmentIndex, 0)
     }
 
     func testDisclaimerIncludesTheEntireBundledBilingualDocument() throws {

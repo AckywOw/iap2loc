@@ -323,9 +323,10 @@ struct ControlPanel: View {
     }
 
     private var modePicker: some View {
-        NativeModePicker(selection: Binding(get: { model.draft.mode }, set: { model.setMode($0) }),
-                         locked: model.modeSwitchLocked,
-                         onLockedTap: { model.showToast("请停止定位再更改模式") })
+        NativeSegmentPicker(options: [("单点", TargetMode.point), ("路径", .path)],
+                            selection: Binding(get: { model.draft.mode }, set: { model.setMode($0) }),
+                            identifier: "console.mode", locked: model.modeSwitchLocked,
+                            onLockedTap: { model.showToast("请停止定位再更改模式") })
             .frame(maxWidth: .infinity).frame(height: 34).padding(3)
     }
 
@@ -494,23 +495,24 @@ private struct PanelScrollObserver: UIViewRepresentable {
 }
 
 /// Keep the system segmented-control tracking and glass thumb, without disabling locked taps.
-struct NativeModePicker: UIViewRepresentable {
-    @Binding var selection: TargetMode
-    let locked: Bool
-    let onLockedTap: () -> Void
+struct NativeSegmentPicker<Value: Equatable>: UIViewRepresentable {
+    let options: [(title: String, value: Value)]
+    @Binding var selection: Value
+    let identifier: String
+    var locked = false
+    var onLockedTap: () -> Void = {}
     func makeCoordinator() -> Coordinator { Coordinator(self) }
     func makeUIView(context: Context) -> ModeSegmentedControl {
-        let control = ModeSegmentedControl(items: ["单点", "路径"])
-        control.accessibilityIdentifier = "console.mode"
+        let control = ModeSegmentedControl(items: options.map { $0.title })
+        control.accessibilityIdentifier = identifier
         control.addTarget(context.coordinator, action: #selector(Coordinator.changed(_:)), for: .valueChanged)
         return control
     }
     func updateUIView(_ control: ModeSegmentedControl, context: Context) {
         context.coordinator.parent = self
-        let index = selection == .point ? 0 : 1
         // The system owns the thumb while tracking. Periodic location publications must not
         // reset its in-flight selection before touch-up delivers valueChanged.
-        if !control.isTracking && control.selectedSegmentIndex != index { control.selectedSegmentIndex = index }
+        context.coordinator.synchronizeSelection(on: control)
         control.locked = locked
         control.onLockedTap = onLockedTap
         for (state, color) in [(UIControl.State.normal, AppTheme.text), (.selected, AppTheme.accent)] {
@@ -523,13 +525,21 @@ struct NativeModePicker: UIViewRepresentable {
         }
     }
     final class Coordinator: NSObject {
-        var parent: NativeModePicker
-        init(_ parent: NativeModePicker) { self.parent = parent }
+        var parent: NativeSegmentPicker
+        var lastSelection: Value?
+        init(_ parent: NativeSegmentPicker) { self.parent = parent }
+        func synchronizeSelection(on control: ModeSegmentedControl) {
+            guard lastSelection != parent.selection else { return }
+            control.selectedSegmentIndex = parent.options.firstIndex { $0.value == parent.selection } ?? 0
+            lastSelection = parent.selection
+        }
         @objc func changed(_ control: ModeSegmentedControl) {
             if parent.locked {
-                control.selectedSegmentIndex = parent.selection == .point ? 0 : 1
+                control.selectedSegmentIndex = parent.options.firstIndex { $0.value == parent.selection } ?? 0
                 parent.onLockedTap()
-            } else { parent.selection = control.selectedSegmentIndex == 0 ? .point : .path }
+            } else if parent.options.indices.contains(control.selectedSegmentIndex) {
+                parent.selection = parent.options[control.selectedSegmentIndex].value
+            }
         }
     }
 }
