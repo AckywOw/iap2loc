@@ -1060,6 +1060,7 @@ final class InterfaceTests: XCTestCase {
         XCTAssertEqual(panel.frame.maxY, bottom, accuracy: 2)
         XCTAssertLessThanOrEqual(slider.frame.maxY, panel.frame.maxY - 10)
         capture("46-point-half-offset")
+        let offsetHalfTop = panel.frame.minY
         let overview = app.descendants(matching: .any).matching(identifier: "console.point.overview").firstMatch
         let origin = overview.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.2))
         origin.press(forDuration: 0.15, thenDragTo: origin.withOffset(CGVector(dx: 0, dy: -120)))
@@ -1083,12 +1084,25 @@ final class InterfaceTests: XCTestCase {
                        "the second pull from the full menu's top must stop at half")
         XCTAssertFalse(app.buttons["console.quick.altitude.increase"].exists)
         XCTAssertEqual(panel.frame.maxY, bottom, accuracy: 2)
+        let settledHalf = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            abs(panel.frame.minY - offsetHalfTop) < 2
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [settledHalf], timeout: 5), .completed)
         handle.tap()
+        let minimum = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            handle.value as? String == "最小" && panel.frame.minY > offsetHalfTop + 20
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [minimum], timeout: 5), .completed)
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.35, dy: 0.35)).tap()
         let picked = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
             self.app.buttons["console.start"].isEnabled
         }, object: nil)
-        XCTAssertEqual(XCTWaiter.wait(for: [picked], timeout: 5), .completed,
+        let result = XCTWaiter.wait(for: [picked], timeout: 5)
+        if result != .completed {
+            capture("point-pick-after-collapse-failed")
+            print(app.debugDescription)
+        }
+        XCTAssertEqual(result, .completed,
                        "enabling offset in full and collapsing must leave the map editable")
         capture("49-full-to-half-and-map-pick")
     }
