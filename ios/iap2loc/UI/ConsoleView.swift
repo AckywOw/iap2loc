@@ -24,6 +24,7 @@ struct ConsoleView: View {
     @State private var randomOffsetChoice: Bool?
     @State private var mapViewport: CGRect?
     @State private var mapChromeRegions: [MapChromeRegion: CGRect] = [:]
+    @StateObject private var mapTouchRegions = MapTouchRegions()
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -86,7 +87,7 @@ struct ConsoleView: View {
                           model.showToast("已切换为\(style.title)地图")
                       }
                       .frame(width: 220).fixedSize(horizontal: false, vertical: true)
-                      .mapChromeRegion(.mapMenu)
+                      .mapChromeRegion(.mapMenu, touches: mapTouchRegions)
                       .position(x: menuRect.midX - geometry.frame(in: .global).minX,
                                 y: menuRect.midY - geometry.frame(in: .global).minY)
                   }
@@ -150,7 +151,7 @@ struct ConsoleView: View {
                          if model.currentFavorite != nil { model.requestFavoriteRemoval() }
                          else { favoriteName = ""; showFavoritePrompt = true }
                      }, onClear: { model.clearTarget() })
-            .mapChromeRegion(.panel)
+            .mapChromeRegion(.panel, touches: mapTouchRegions)
     }
 
     private var landscapeHandle: some View {
@@ -170,7 +171,7 @@ struct ConsoleView: View {
         .accessibilityLabel(landscapePanelVisible ? "隐藏控制台" : "显示控制台")
         .accessibilityHint("从右侧向左滑呼出控制台，向右滑收起")
         .accessibilityIdentifier("console.panel.drawer")
-        .mapChromeRegion(.drawer)
+        .mapChromeRegion(.drawer, touches: mapTouchRegions)
     }
 
     private func setLandscapePanel(_ visible: Bool) {
@@ -207,8 +208,7 @@ struct ConsoleView: View {
             cameraCenter: model.mapCameraCenter,
             recenterToken: model.mapRecenterToken,
             allowsSelection: !model.routeEditingLocked && !(showSearch || showConnection || showConfig || showRoute || showGPX || showMapStyles || showFavoritePrompt),
-            selectionBounds: mapViewport,
-            excludedRegions: Array(mapChromeRegions.values),
+            isPointObscured: { point, window in mapTouchRegions.contains(point, in: window) },
             onCloseRoute: { model.closeRoute() },
             onDrawRoute: { model.addDrawnRoute($0) },
             onTap: { coordinate in
@@ -266,7 +266,7 @@ struct ConsoleView: View {
                 }
             }
         }
-        .mapChromeRegion(.header)
+        .mapChromeRegion(.header, touches: mapTouchRegions)
     }
 
     private var statusCapsule: some View {
@@ -371,12 +371,12 @@ struct ConsoleView: View {
                 VStack(spacing: 10) { mapStyleButton; targetButton; deviceButton }
             }
         }
-        .mapChromeRegion(.mapControls)
+        .mapChromeRegion(.mapControls, touches: mapTouchRegions)
     }
 
     private var mapStyleButton: some View {
         circleButton("map", label: "地图样式：\(mapStyle.title)", identifier: "console.mapStyle") { showMapStyles.toggle() }
-            .mapChromeRegion(.mapStyle)
+            .mapChromeRegion(.mapStyle, touches: mapTouchRegions)
     }
 
     private var menuRect: CGRect {
@@ -420,9 +420,10 @@ private struct MapChromePreference: PreferenceKey {
 }
 
 private extension View {
-    func mapChromeRegion(_ region: MapChromeRegion) -> some View {
+    func mapChromeRegion(_ region: MapChromeRegion, touches: MapTouchRegions) -> some View {
         background(GeometryReader { geometry in
-            Color.clear.preference(key: MapChromePreference.self, value: [region: geometry.frame(in: .global)])
+            MapTouchRegion(regions: touches)
+                .preference(key: MapChromePreference.self, value: [region: geometry.frame(in: .global)])
                 .allowsHitTesting(false)
         })
     }

@@ -26,6 +26,8 @@ struct ControlPanel: View {
     @State private var dragStartHeight: CGFloat?
     @State private var dragOffset: CGFloat = 0
     @State private var previousRadius = 50.0
+    @State private var scrollTop: CGFloat = 0
+    @State private var scrollDragBeganAtTop: Bool?
 
     private var maximumHeight: CGFloat { min(fullHeight, max(collapsedHeight, collapsedHeight + detailsHeight + 36)) }
     private var middleHeight: CGFloat {
@@ -53,6 +55,7 @@ struct ControlPanel: View {
                 if let value = measurements[.details], value > 0 { detailsHeight = value }
                 if let value = measurements[.overview], value > 0 { overviewHeight = value }
             }
+            .onChange(of: size) { _ in scrollDragBeganAtTop = nil; scrollTop = 0 }
     }
 
     private var measuredDetails: some View {
@@ -70,7 +73,11 @@ struct ControlPanel: View {
                         if showsFullDetails { measuredDetails } else { halfOverview }
                     }
                         .padding(.horizontal, 16).padding(.top, 28).padding(.bottom, 16)
+                        .background(scrollPosition)
                 }
+                .coordinateSpace(name: "panel.scroll")
+                .simultaneousGesture(collapseFromScroll)
+                .onPreferenceChange(PanelScrollTop.self) { scrollTop = $0 }
                 .accessibilityIdentifier("console.panel.details")
                 VStack(spacing: 8) { primaryAction; modePicker }
                     .padding(.horizontal, 16).padding(.bottom, 12)
@@ -87,7 +94,11 @@ struct ControlPanel: View {
                     if showsFullDetails {
                         ScrollView(showsIndicators: false) {
                             measuredDetails.padding(.horizontal, 8).padding(.bottom, 24)
+                                .background(scrollPosition)
                         }
+                        .coordinateSpace(name: "panel.scroll")
+                        .simultaneousGesture(collapseFromScroll)
+                        .onPreferenceChange(PanelScrollTop.self) { scrollTop = $0 }
                         .padding(.horizontal, -8).accessibilityIdentifier("console.panel.details")
                     } else { halfOverview }
                 }
@@ -96,6 +107,31 @@ struct ControlPanel: View {
             .frame(height: size != .minimum || dragStartHeight != nil ? interactiveHeight : nil, alignment: .top)
             .clipped()
         }
+    }
+
+    private var scrollPosition: some View {
+        GeometryReader { geometry in
+            Color.clear.preference(key: PanelScrollTop.self,
+                                   value: geometry.frame(in: .named("panel.scroll")).minY)
+        }
+        .allowsHitTesting(false)
+    }
+
+    /// Only a new downward pull at the top dismisses full details. Horizontal controls keep
+    /// their gestures, and a pull can never skip the half detent.
+    private var collapseFromScroll: some Gesture {
+        DragGesture(minimumDistance: 12)
+            .onChanged { _ in
+                if scrollDragBeganAtTop == nil { scrollDragBeganAtTop = scrollTop >= -2 }
+            }
+            .onEnded { value in
+                defer { scrollDragBeganAtTop = nil }
+                if size == .full, scrollDragBeganAtTop == true,
+                   value.translation.height > 45,
+                   value.translation.height > abs(value.translation.width) * 1.4 {
+                    setSize(.half)
+                }
+            }
     }
 
     private var handle: some View {
@@ -337,6 +373,7 @@ struct ControlPanel: View {
             modeTitle(title, selected: selected)
         }
         .modifier(ModeSelectionStyle(selected: selected))
+        .disabled(model.modeSwitchLocked)
         .accessibilityIdentifier("console.mode.\(mode.rawValue)")
         .accessibilityValue(selected ? "已选中" : "未选中")
         .buttonHint(title == "单点" ? "在指定地点保持定位" : "沿轨迹模拟移动") { model.showToast($0) }
@@ -345,7 +382,7 @@ struct ControlPanel: View {
     private func modeTitle(_ title: String, selected: Bool) -> some View {
         Text(title).font(.subheadline.weight(selected ? .semibold : .regular))
             .foregroundStyle(selected ? AppTheme.accent : AppTheme.text)
-            .frame(maxWidth: .infinity, minHeight: 34).contentShape(Capsule())
+            .frame(maxWidth: .infinity, minHeight: 24).contentShape(Capsule())
     }
 
     @ViewBuilder private var halfOverview: some View {
@@ -367,7 +404,7 @@ struct ControlPanel: View {
                 metric("精度", model.targetSelected ? model.accuracyDisplay : "—", id: "console.metric.accuracy")
             }
             LocationQuickControls(model: model, previousRadius: $previousRadius, offsetEnabled: $offsetEnabled,
-                                  showsOffset: true, showsParameters: false)
+                                  showsOffset: true, showsParameters: false, showsOffsetSeparator: false)
         }
         .fixedSize(horizontal: false, vertical: true)
         .background(GeometryReader { geometry in
@@ -379,6 +416,7 @@ struct ControlPanel: View {
     private var pointDetails: some View {
         VStack(spacing: 18) {
             pointOverview
+            Divider().overlay(AppTheme.separator).accessibilityIdentifier("console.details.separator")
             LocationQuickControls(model: model, previousRadius: $previousRadius, offsetEnabled: $offsetEnabled,
                                   showsOffset: false)
         }
@@ -392,7 +430,6 @@ struct ControlPanel: View {
                 metric("已走", model.target.pathTravelledMeters.distanceText)
             }
             PathProgressControls(model: model)
-            Divider().overlay(AppTheme.separator)
         }
         .fixedSize(horizontal: false, vertical: true)
         .background(GeometryReader { geometry in
@@ -404,6 +441,7 @@ struct ControlPanel: View {
     private var pathDetails: some View {
         VStack(spacing: 18) {
             pathOverview
+            Divider().overlay(AppTheme.separator).accessibilityIdentifier("console.details.separator")
             PathQuickControls(model: model, previousRadius: $previousRadius, offsetEnabled: $offsetEnabled)
         }
     }
@@ -439,7 +477,7 @@ private struct ModeSelectionStyle: ViewModifier {
         if selected {
             #if compiler(>=6.2)
             if #available(iOS 26.0, *) {
-                content.buttonStyle(.glass).tint(.clear).buttonBorderShape(.capsule)
+                content.buttonStyle(.glass).controlSize(.small).tint(.clear).buttonBorderShape(.capsule)
             } else { legacy(content) }
             #else
             legacy(content)
@@ -447,8 +485,13 @@ private struct ModeSelectionStyle: ViewModifier {
         } else { content.buttonStyle(.plain) }
     }
     private func legacy(_ content: Content) -> some View {
-        content.buttonStyle(.plain).background(.ultraThinMaterial, in: Capsule())
+        content.buttonStyle(.plain).padding(.vertical, 5).background(.ultraThinMaterial, in: Capsule())
     }
+}
+
+private struct PanelScrollTop: PreferenceKey {
+    static let defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
 }
 
 private struct PanelMeasurements: PreferenceKey {

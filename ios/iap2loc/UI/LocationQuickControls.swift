@@ -7,11 +7,15 @@ struct LocationQuickControls: View {
     @Binding var offsetEnabled: Bool
     var showsOffset = true
     var showsParameters = true
+    var showsOffsetSeparator = true
     private var radius: Double { max(0, Double(model.draft.jitter) ?? 0) }
 
     var body: some View {
         VStack(spacing: 18) {
-            if showsOffset { offset; Divider().overlay(AppTheme.separator) }
+            if showsOffset {
+                offset
+                if showsOffsetSeparator { Divider().overlay(AppTheme.separator) }
+            }
             if showsParameters {
                 parameter("海拔", key: \.altitude, random: model.draft.jitterAltitude,
                           result: model.target.resolvedAltitude, id: "altitude")

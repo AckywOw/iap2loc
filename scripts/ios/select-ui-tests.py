@@ -21,7 +21,8 @@ MAP = {"testOffsetRangeAtDifferentZoomLevels", "testConsoleSelectionPathAndSearc
        "testAccessibilityTextAndLandscape"}
 PATH = {"testPathControlsAndClear", "testConsoleSelectionPathAndSearch",
         "testDrawingFavoritesAndModeRoundTrip", "testUnselectedParametersAndSpeedRanges"}
-NEW_POINT = {"testFreshLaunchAndMapStyles", "testPointSelectionAfterOffsetEdits"}
+NEW_POINT = {"testFreshLaunchAndMapStyles", "testPointSelectionAfterOffsetEdits",
+             "testFirstOnboardingCompletionAllowsImmediateMapPicking"}
 TRANSFER = {"testConfigurationTransferEntries"}
 GUIDE = {"testOnboardingLight", "testOnboardingDark"}
 DEPENDENCIES = {

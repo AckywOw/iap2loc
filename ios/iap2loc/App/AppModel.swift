@@ -115,7 +115,7 @@ final class AppModel: ObservableObject {
     @Published var routeDirty = false
     @Published private(set) var pathMovementPaused = false
     @Published private(set) var pathSeeking = false
-    private var pathSessionStarted = false
+    private var locationSessionStarted = false
     @Published private(set) var routeUndoCount = 0
     private var routeUndoHistory: [RouteEditSnapshot] = []
     @Published var pathSpeedProfile: PathSpeedProfile = .walking
@@ -171,7 +171,10 @@ final class AppModel: ObservableObject {
 
     /// Lock geometry for the entire requested path session, including retries and teardown.
     var routeEditingLocked: Bool {
-        draft.mode == .path && (accessory.isLocationDesired || (pathSessionStarted && locationState == .stopping))
+        draft.mode == .path && modeSwitchLocked
+    }
+    var modeSwitchLocked: Bool {
+        accessory.isLocationDesired || (locationSessionStarted && locationState == .stopping)
     }
     @discardableResult private func allowRouteEditing() -> Bool {
         guard !routeEditingLocked else { showToast("请停止定位后再修改路径"); return false }
@@ -415,7 +418,7 @@ final class AppModel: ObservableObject {
     }
 
     private func updateLocationStatus() {
-        if !accessory.isLocationDesired && locationState != .stopping { pathSessionStarted = false }
+        if !accessory.isLocationDesired && locationState != .stopping { locationSessionStarted = false }
         let connected = accessoryState.isReady && accessory.isLocationDesired
         if connected && !wasConnected { connectionBeganAt = Date() }
         if !connected { connectionBeganAt = nil }
@@ -466,7 +469,7 @@ final class AppModel: ObservableObject {
         invalidateRouteRequest()
         if draft.mode == .point { manager.target.rerollPointOffset(); target = manager.target.snapshot() }
         accessory.startLocation(rate: draft.rate)
-        pathSessionStarted = draft.mode == .path && accessory.isLocationDesired
+        locationSessionStarted = accessory.isLocationDesired
         updateLocationStatus()
         liveActivity.begin(statusStore.snapshot, desired: accessory.isLocationDesired, enabled: settings.liveActivities, foreground: sceneActive)
         refreshLater()
@@ -487,7 +490,7 @@ final class AppModel: ObservableObject {
             manager.target.rerollPointOffset(); target = manager.target.snapshot()
         }
         accessory.retryNow(rate: draft.rate)
-        pathSessionStarted = draft.mode == .path && accessory.isLocationDesired
+        locationSessionStarted = accessory.isLocationDesired
         updateLocationStatus()
         liveActivity.begin(statusStore.snapshot, desired: accessory.isLocationDesired, enabled: settings.liveActivities, foreground: sceneActive)
         refreshLater()
@@ -715,8 +718,8 @@ final class AppModel: ObservableObject {
     }
 
     func setMode(_ mode: TargetMode) {
-        guard allowRouteEditing() else { return }
         guard mode != draft.mode else { return }
+        guard !modeSwitchLocked else { showToast("请停止定位后再切换模式"); return }
         if draft.mode == .point { pointTargetName = targetName } else { routeTargetName = targetName }
         endRouteSeek()
         if mode != draft.mode { invalidateRouteRequest() }
@@ -741,7 +744,7 @@ final class AppModel: ObservableObject {
     }
 
     func applyParameterDraft(_ edited: TargetDraft) {
-        guard !routeEditingLocked || edited.mode == .path else { showToast("请先停止定位再切换模式"); return }
+        guard !modeSwitchLocked || edited.mode == draft.mode else { showToast("请先停止定位再切换模式"); return }
         let coordinateEdited = edited.latitude != draft.latitude || edited.longitude != draft.longitude
         draft = edited
         if coordinateEdited && draft.mode == .point { pointTargetSelected = true; targetSelected = true }

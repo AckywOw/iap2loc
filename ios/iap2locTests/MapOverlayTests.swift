@@ -4,6 +4,37 @@ import MapKit
 
 @MainActor
 final class MapOverlayTests: XCTestCase {
+    func testPickingUsesLiveBoundsOnFirstLayoutAndAfterPanelCollapse() {
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 800))
+        let map = MKMapView(frame: window.bounds)
+        window.addSubview(map)
+        let regions = MapTouchRegions()
+        let panel = UIView(frame: CGRect(x: 12, y: 180, width: 366, height: 580))
+        window.addSubview(panel)
+        regions.register(panel)
+        let picker = MapPicker(target: .init(latitude: 31, longitude: 121), route: [], mode: .point,
+            recenterToken: 0, isPointObscured: { regions.contains($0, in: $1) },
+            onTap: { _ in }, onLongPress: { _ in })
+        let coordinator = picker.makeCoordinator()
+        coordinator.mapView = map
+        // No mode switch or SwiftUI geometry preference is required to pick on first launch.
+        XCTAssertTrue(coordinator.canSelect(at: CGPoint(x: 100, y: 140)))
+        XCTAssertFalse(coordinator.canSelect(at: CGPoint(x: 100, y: 350)))
+        // The same representable/coordinator immediately sees the collapsed panel's real frame.
+        panel.frame = CGRect(x: 12, y: 580, width: 366, height: 180)
+        coordinator.parent.offsetRadiusMeters = 50
+        coordinator.updateInteraction(on: map)
+        XCTAssertTrue(coordinator.canSelect(at: CGPoint(x: 100, y: 350)))
+        XCTAssertFalse(coordinator.canSelect(at: CGPoint(x: 100, y: 650)))
+        coordinator.parent.offsetRadiusMeters = 0
+        XCTAssertTrue(coordinator.canSelect(at: CGPoint(x: 100, y: 350)))
+        panel.removeFromSuperview()
+        XCTAssertTrue(coordinator.canSelect(at: CGPoint(x: 100, y: 650)))
+        coordinator.parent.allowsSelection = false
+        XCTAssertFalse(coordinator.canSelect(at: CGPoint(x: 100, y: 350)))
+        XCTAssertFalse(coordinator.canSelect(at: CGPoint(x: -1, y: 350)))
+    }
+
     private func polylines(_ map: MKMapView) -> [MKPolyline] {
         map.overlays.compactMap { $0 as? MKPolyline }
     }

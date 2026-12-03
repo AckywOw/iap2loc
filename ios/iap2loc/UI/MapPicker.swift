@@ -1,6 +1,29 @@
 import SwiftUI
 import MapKit
 
+/// Read UIKit's current layout at touch time, rather than a previous SwiftUI preference pass.
+@MainActor final class MapTouchRegions: ObservableObject {
+    private let views = NSHashTable<UIView>.weakObjects()
+    func register(_ view: UIView) { views.add(view) }
+    func contains(_ point: CGPoint, in window: UIWindow) -> Bool {
+        views.allObjects.contains { view in
+            view.window === window && !view.isHidden && view.alpha > 0 &&
+                view.convert(view.bounds, to: window).contains(point)
+        }
+    }
+}
+
+struct MapTouchRegion: UIViewRepresentable {
+    let regions: MapTouchRegions
+    func makeUIView(context: Context) -> UIView {
+        let view = UIView()
+        view.isUserInteractionEnabled = false
+        regions.register(view)
+        return view
+    }
+    func updateUIView(_ view: UIView, context: Context) {}
+}
+
 /// MKMapView wrapped for SwiftUI: tap to pick, long-press to delete a route vertex, and a polyline
 /// for path mode. The newer SwiftUI Map API cannot report arbitrary taps on iOS 16.
 enum ConsoleMapStyle: String, CaseIterable, Identifiable {
@@ -36,6 +59,7 @@ struct MapPicker: UIViewRepresentable {
     var allowsSelection = true
     var selectionBounds: CGRect?
     var excludedRegions: [CGRect] = []
+    var isPointObscured: ((CGPoint, UIWindow) -> Bool)? = nil
     var onCloseRoute: (() -> Bool)? = nil
     var onDrawRoute: (([CLLocationCoordinate2D]) -> Void)? = nil
     var onTap: (CLLocationCoordinate2D) -> Void
@@ -77,6 +101,7 @@ struct MapPicker: UIViewRepresentable {
         context.coordinator.drawRecognizer = draw
 
         context.coordinator.mapView = map
+        context.coordinator.updateInteraction(on: map)
         context.coordinator.lastRecenterToken = recenterToken
         map.setRegion(MKCoordinateRegion(center: target, latitudinalMeters: 4000, longitudinalMeters: 4000), animated: false)
         return map
@@ -136,8 +161,15 @@ struct MapPicker: UIViewRepresentable {
         }
 
         func canSelect(at point: CGPoint) -> Bool {
-            parent.allowsSelection && (parent.selectionBounds?.contains(point) ?? false) &&
-                !parent.excludedRegions.contains { $0.contains(point) }
+            guard parent.allowsSelection else { return false }
+            let window = mapView?.window
+            let currentBounds: CGRect? = if let mapView, let window {
+                mapView.convert(mapView.bounds, to: window)
+            } else { nil }
+            let bounds = parent.selectionBounds ?? currentBounds
+            guard bounds?.contains(point) == true,
+                  !parent.excludedRegions.contains(where: { $0.contains(point) }) else { return false }
+            return window.map { !(parent.isPointObscured?(point, $0) ?? false) } ?? true
         }
 
         func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {

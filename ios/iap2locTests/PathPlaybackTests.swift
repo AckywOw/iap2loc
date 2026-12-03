@@ -202,6 +202,44 @@ final class ConsoleStateTests: XCTestCase {
         }
     }
 
+    func testPointSessionLocksOnlyModeSwitchingUntilStopped() throws {
+        let driver = PathDriver()
+        let coordinator = AccessoryCoordinator(driver: driver, unavailableReason: { nil },
+            startReporting: {}, stopReporting: {})
+        try withModel(coordinator: coordinator) { model in
+            model.setPoint(latitude: 31, longitude: 121)
+            XCTAssertFalse(model.modeSwitchLocked)
+            model.startLocation()
+            XCTAssertTrue(model.modeSwitchLocked)
+            XCTAssertFalse(model.routeEditingLocked)
+            model.setMode(.path)
+            XCTAssertEqual(model.draft.mode, .point)
+            var edited = model.draft
+            edited.mode = .path
+            model.applyParameterDraft(edited)
+            XCTAssertEqual(model.draft.mode, .point)
+            // Point editing and parameter updates retain their existing behavior.
+            model.setPoint(fromMap: 32, longitude: 122)
+            model.setQuickParameter(\.altitude, value: 12)
+            model.setQuickParameter(\.jitter, value: 20)
+            XCTAssertEqual(model.target.latitude, 32)
+            XCTAssertEqual(model.target.altitude, 12)
+            XCTAssertEqual(model.target.jitterMeters, 20)
+            driver.deferClose = true
+            model.stopLocation()
+            XCTAssertTrue(model.modeSwitchLocked)
+            XCTAssertFalse(model.routeEditingLocked)
+            model.setMode(.path)
+            XCTAssertEqual(model.draft.mode, .point)
+            driver.completion?()
+            XCTAssertFalse(model.modeSwitchLocked)
+            model.setMode(.path)
+            XCTAssertEqual(model.draft.mode, .path)
+            model.setMode(.point)
+            XCTAssertEqual(model.draft.mode, .point)
+        }
+    }
+
     func testSearchRouteCommitKeepsThePointSelectionAndSupportsWholeOperationUndo() throws {
         try withModel { model in
             model.setPoint(latitude: 31, longitude: 121, name: "Original point")

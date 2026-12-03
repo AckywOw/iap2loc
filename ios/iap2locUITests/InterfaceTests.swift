@@ -496,6 +496,39 @@ final class InterfaceTests: XCTestCase {
         capture("41-point-after-offset")
     }
 
+    func testFirstOnboardingCompletionAllowsImmediateMapPicking() {
+        launch(extra: ["-onboardingDone", "NO"])
+        XCTAssertTrue(app.navigationBars["新手引导 1/5"].waitForExistence(timeout: 10))
+        let consent = app.switches["onboarding.consent"]
+        reveal(consent)
+        let native = consent.children(matching: .switch).firstMatch
+        (native.exists ? native : consent).coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.5)).tap()
+        let next = app.buttons["onboarding.next"]
+        if !next.isEnabled {
+            consent.coordinate(withNormalizedOffset: CGVector(dx: 0.94, dy: 0.5)).tap()
+        }
+        XCTAssertTrue(next.isEnabled)
+        for page in 1...5 {
+            XCTAssertTrue(app.navigationBars["新手引导 \(page)/5"].waitForExistence(timeout: 5))
+            next.tap()
+        }
+        let permission = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.firstMatch
+        if permission.waitForExistence(timeout: 3) {
+            let allow = permission.buttons.matching(NSPredicate(format: "label CONTAINS %@ OR label CONTAINS %@", "使用 App 时", "While Using")).firstMatch
+            (allow.exists ? allow : permission.buttons.firstMatch).tap()
+        }
+        XCTAssertFalse(app.buttons["onboarding.next"].exists)
+        XCTAssertEqual(app.staticTexts["console.target.title"].label, "未选择位置")
+        XCTAssertTrue(mapElement().waitForExistence(timeout: 10))
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.35, dy: 0.35)).tap()
+        let selected = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            self.app.buttons["console.start"].isEnabled
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [selected], timeout: 5), .completed,
+                       "first map pick must work without touching the mode selector")
+        capture("48-first-onboarding-map-pick")
+    }
+
     func testPathControlsAndClear() {
         launch()
         selectCoordinate()
@@ -898,7 +931,26 @@ final class InterfaceTests: XCTestCase {
         XCTAssertEqual(XCTWaiter.wait(for: [full], timeout: 5), .completed)
         XCTAssertEqual(panel.frame.maxY, bottom, accuracy: 2)
         XCTAssertTrue(app.buttons["console.quick.altitude.increase"].exists)
+        XCTAssertLessThanOrEqual(app.otherElements["console.mode"].frame.height, 46)
         capture("47-point-full-from-content")
+        let details = app.scrollViews["console.panel.details"]
+        let pull = details.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.15))
+        pull.press(forDuration: 0.15, thenDragTo: pull.withOffset(CGVector(dx: 0, dy: 140)))
+        let half = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            handle.value as? String == "半屏"
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [half], timeout: 5), .completed,
+                       "pulling down from the full menu's top must stop at half")
+        XCTAssertFalse(app.buttons["console.quick.altitude.increase"].exists)
+        XCTAssertEqual(panel.frame.maxY, bottom, accuracy: 2)
+        handle.tap()
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.35, dy: 0.35)).tap()
+        let picked = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            self.app.buttons["console.start"].isEnabled
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [picked], timeout: 5), .completed,
+                       "enabling offset in full and collapsing must leave the map editable")
+        capture("49-full-to-half-and-map-pick")
     }
 
     func testAppearancePersistence() {
