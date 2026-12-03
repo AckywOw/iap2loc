@@ -1,5 +1,5 @@
 name: iOS build, test and package
-run-name: ${{ inputs.ui_tests && format('UI diagnostic: {0}', inputs.ui_tests) || github.event.head_commit.message || 'iOS build, test and package' }}
+run-name: "${{ inputs.ui_tests && format('UI diagnostic: {0}', inputs.ui_tests) || github.event.head_commit.message || 'iOS build, test and package' }}"
 
 on:
   push:
