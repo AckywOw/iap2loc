@@ -75,14 +75,19 @@ final class InterfaceTests: XCTestCase {
         }
         expandPanel()
         let handle = app.buttons["console.panel.toggle"]
-        if handle.value as? String != "全屏" {
+        func expandFull() {
+            guard handle.value as? String != "全屏" else { return }
             let origin = app.coordinate(withNormalizedOffset: .zero)
                 .withOffset(CGVector(dx: handle.frame.midX, dy: handle.frame.midY))
             origin.press(forDuration: 0.15, thenDragTo: origin.withOffset(CGVector(dx: 0, dy: -min(500, max(0, handle.frame.midY - 44)))))
         }
+        expandFull()
         let details = app.scrollViews["console.panel.details"]
         XCTAssertTrue(details.waitForExistence(timeout: 5))
         func visibleViewport() -> CGRect {
+            // A downward scroll at the top now collapses to half. Overview controls remain
+            // usable there, without a ScrollView in the normal portrait layout.
+            if !details.exists { return app.otherElements["console.panel"].frame.insetBy(dx: 16, dy: 12) }
             let window = app.windows.firstMatch.frame
             let action = app.buttons["console.start"].frame
             let bottom = app.tabBars.firstMatch.frame.minY - 16
@@ -104,6 +109,10 @@ final class InterfaceTests: XCTestCase {
         }
         for _ in 0..<12 {
             if isVisible() { return }
+            if !details.exists {
+                expandFull()
+                XCTAssertTrue(details.waitForExistence(timeout: 5))
+            }
             if element.exists && !element.frame.isEmpty {
                 let viewport = visibleViewport()
                 let frame = element.frame
@@ -121,7 +130,7 @@ final class InterfaceTests: XCTestCase {
             }
         }
         if !isVisible() {
-            print("Unreachable panel control: \(element.frame); scroll: \(details.frame); visible: \(visibleViewport())")
+            print("Unreachable panel control: \(element.frame); panel size: \(String(describing: handle.value)); visible: \(visibleViewport())")
             capture("panel-action-not-visible")
         }
         XCTAssertTrue(isVisible(), "panel action must be fully visible before opening its sheet")
@@ -350,6 +359,12 @@ final class InterfaceTests: XCTestCase {
                 .withOffset(CGVector(dx: native.exists ? frame.minX + frame.width * 0.8 : frame.maxX - 20, dy: frame.midY))
             origin.press(forDuration: 0.1, thenDragTo: end)
             let field = app.textFields["config.field.\(range)"]
+            if !field.waitForExistence(timeout: 2) {
+                // On iOS 26 the glass switch occasionally cancels a thumb drag while its
+                // Form settles. Activate the actual switch once, then verify the new fields.
+                reveal(toggle)
+                (native.exists ? native : toggle).coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+            }
             XCTAssertTrue(field.waitForExistence(timeout: 5), "enabling the native switch must reveal its range fields")
         }
         for (id, value) in [("高度最小", 5.0), ("高度最大", 20.0), ("精度最小", 3.0), ("精度最大", 12.0)] {
