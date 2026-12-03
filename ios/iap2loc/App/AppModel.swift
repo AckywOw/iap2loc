@@ -201,7 +201,9 @@ final class AppModel: ObservableObject {
             let path = RoutePath(route)
             return max(0, path.durationSeconds - path.time(atDistance: target.pathTravelledMeters))
         }
-        let speed = target.resolvedPathSpeedMps
+        // The core correctly reports zero instantaneous speed while awaiting activation.
+        // Preview arrival using the configured speed until actual movement begins.
+        let speed = shouldAdvancePath ? target.resolvedPathSpeedMps : target.pathSpeedMps
         guard speed.isFinite, speed > 0 else { return nil }
         return remaining / speed
     }
