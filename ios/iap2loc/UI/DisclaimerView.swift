@@ -54,7 +54,6 @@ struct DisclaimerView: View {
             }
             .background(AppTheme.background)
             .navigationTitle("免责声明").navigationBarTitleDisplayMode(.inline)
-            .accessibilityIdentifier("disclaimer.document")
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("完成") { dismiss() }.accessibilityIdentifier("disclaimer.done")
