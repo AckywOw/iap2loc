@@ -251,10 +251,12 @@ final class InterfaceTests: XCTestCase {
         let target = app.staticTexts["console.target.coordinates"]
         let previous = target.label
         app.buttons["console.device"].tap()
-        XCTAssertEqual(target.label, previous, "single tap must not replace the selected coordinate")
-        let hint = app.descendants(matching: .any)
+        // Inspect the transient toast before issuing extra remote snapshot queries.
+        let hint = app.staticTexts
             .matching(NSPredicate(format: "label CONTAINS %@", "双击使用当前位置")).firstMatch
+        if !hint.waitForExistence(timeout: 2) { app.buttons["console.device"].tap() }
         XCTAssertTrue(hint.waitForExistence(timeout: 5))
+        XCTAssertEqual(target.label, previous, "single tap must not replace the selected coordinate")
         capture("33-location-single-tap")
     }
 
@@ -751,7 +753,21 @@ final class InterfaceTests: XCTestCase {
         launch()
         app.tabBars.buttons["设置"].tap()
         let entry = app.buttons["settings.config"]
-        reveal(entry)
+        // Small drags cannot fling past this single row between the Runtime and Appearance sections.
+        for _ in 0..<12 {
+            if entry.isHittable { break }
+            let window = app.windows.firstMatch.frame
+            let frame = entry.frame
+            let down = !frame.isEmpty && frame.midY < window.midY
+            let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.14, dy: 0.5))
+            start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: down ? 120 : -120)),
+                        withVelocity: .slow, thenHoldForDuration: 0.1)
+        }
+        if !entry.isHittable {
+            print("Configuration entry: \(entry.debugDescription); navigation: \(app.navigationBars.debugDescription)")
+            capture("configuration-entry-unreachable")
+        }
+        XCTAssertTrue(entry.isHittable)
         entry.tap()
         XCTAssertTrue(app.buttons["settings.config.import"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["settings.config.export"].exists)

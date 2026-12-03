@@ -508,7 +508,9 @@ struct NativeModePicker: UIViewRepresentable {
     func updateUIView(_ control: ModeSegmentedControl, context: Context) {
         context.coordinator.parent = self
         let index = selection == .point ? 0 : 1
-        if control.selectedSegmentIndex != index { control.selectedSegmentIndex = index }
+        // The system owns the thumb while tracking. Periodic location publications must not
+        // reset its in-flight selection before touch-up delivers valueChanged.
+        if !control.isTracking && control.selectedSegmentIndex != index { control.selectedSegmentIndex = index }
         control.locked = locked
         control.onLockedTap = onLockedTap
         for (state, color) in [(UIControl.State.normal, AppTheme.text), (.selected, AppTheme.accent)] {
