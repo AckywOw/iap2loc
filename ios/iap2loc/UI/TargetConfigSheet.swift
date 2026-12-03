@@ -51,11 +51,13 @@ struct TargetConfigSheet: View {
                 Section {
                     field("半径 m", text: $draft.jitter, keyboard: .numberPad, prompt: "0")
                     Toggle("随机精度", isOn: $draft.jitterAccuracy)
+                        .accessibilityIdentifier("config.random.accuracy")
                     if draft.jitterAccuracy {
                         field("精度最小", text: $draft.accuracyMin, keyboard: .numbersAndPunctuation)
                         field("精度最大", text: $draft.accuracyMax, keyboard: .numbersAndPunctuation)
                     }
                     Toggle("随机高度", isOn: $draft.jitterAltitude)
+                        .accessibilityIdentifier("config.random.altitude")
                     if draft.jitterAltitude {
                         field("高度最小", text: $draft.altitudeMin, keyboard: .numbersAndPunctuation)
                         field("高度最大", text: $draft.altitudeMax, keyboard: .numbersAndPunctuation)

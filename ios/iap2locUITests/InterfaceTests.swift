@@ -209,15 +209,8 @@ final class InterfaceTests: XCTestCase {
         entry.tap()
         XCTAssertTrue(app.navigationBars["新手引导 1/5"].waitForExistence(timeout: 5))
         readOnboardingDisclaimer()
-        let consent = app.switches["onboarding.consent"]
-        reveal(consent)
-        let native = consent.switches.firstMatch
-        (native.exists ? native : consent).tap()
+        enableOnboardingConsent()
         let next = app.buttons["onboarding.next"]
-        if !next.isEnabled {
-            // SwiftUI sometimes exposes the label and switch as a single wrapper on SE.
-            consent.coordinate(withNormalizedOffset: CGVector(dx: 0.94, dy: 0.5)).tap()
-        }
         XCTAssertTrue(next.isEnabled, "the consent switch must enable the next step")
         capture("\(prefix)-onboarding-introduction")
         app.buttons["onboarding.next"].tap()
@@ -265,6 +258,24 @@ final class InterfaceTests: XCTestCase {
         app.buttons["disclaimer.done"].tap()
     }
 
+    private func enableOnboardingConsent() {
+        let toggle = app.switches["onboarding.consent"]
+        reveal(toggle)
+        let next = app.buttons["onboarding.next"]
+        if toggle.frame.maxY > next.frame.minY - 24 {
+            let start = app.coordinate(withNormalizedOffset: .zero)
+                .withOffset(CGVector(dx: 40, dy: next.frame.minY - 80))
+            start.press(forDuration: 0.1, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -140)))
+        }
+        let native = toggle.children(matching: .switch).firstMatch
+        let control = native.exists ? native : toggle
+        if !next.isEnabled {
+            control.coordinate(withNormalizedOffset: CGVector(dx: native.exists ? 0.25 : 0.92, dy: 0.5)).tap()
+        }
+        let enabled = XCTNSPredicateExpectation(predicate: NSPredicate(format: "enabled == true"), object: next)
+        XCTAssertEqual(XCTWaiter.wait(for: [enabled], timeout: 5), .completed)
+    }
+
     func testAAAOnboardingBlocksConsentAndCloseUntilDisclaimerRead() {
         launch(extra: ["-onboardingDone", "NO"])
         app.buttons["onboarding.close"].tap()
@@ -278,8 +289,7 @@ final class InterfaceTests: XCTestCase {
         alert.buttons["好"].tap()
         XCTAssertFalse(app.buttons["onboarding.next"].isEnabled)
         readOnboardingDisclaimer()
-        reveal(toggle)
-        toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.94, dy: 0.5)).tap()
+        enableOnboardingConsent()
         XCTAssertTrue(app.buttons["onboarding.next"].isEnabled)
         capture("53-disclaimer-reading-required")
         app.buttons["onboarding.close"].tap()
@@ -398,18 +408,23 @@ final class InterfaceTests: XCTestCase {
         let config = app.buttons["console.config"]
         revealPanelAction(config)
         openSheet(config, expecting: app.textFields["config.field.纬度"])
-        for (title, range) in [("随机精度", "精度最小"), ("随机高度", "高度最小")] {
-            let toggle = app.switches[title]
+        for (id, range) in [("accuracy", "精度最小"), ("altitude", "高度最小")] {
+            let toggle = app.switches["config.random.\(id)"]
             reveal(toggle)
-            // The SwiftUI row is the stable accessibility target; a nested UIKit switch
-            // may retain an old activation point during the Form's layout transition.
+            // Locate the actual native thumb after each Form layout transition.
             let field = app.textFields["config.field.\(range)"]
             if toggle.value as? String != "1" {
-                toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
+                let native = toggle.children(matching: .switch).firstMatch
+                let control = native.exists ? native : toggle
+                control.coordinate(withNormalizedOffset: CGVector(dx: native.exists ? 0.25 : 0.92, dy: 0.5)).tap()
                 if !field.waitForExistence(timeout: 2) {
                     // Keep the requested state when previous UI cases restored this setting.
                     reveal(toggle)
-                    if toggle.value as? String != "1" { toggle.tap() }
+                    if toggle.value as? String != "1" {
+                        let start = control.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.5))
+                        start.press(forDuration: 0.1,
+                            thenDragTo: control.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.5)))
+                    }
                 }
             }
             let expanded = field.waitForExistence(timeout: 5)
@@ -567,14 +582,8 @@ final class InterfaceTests: XCTestCase {
         launch(extra: ["-onboardingDone", "NO"])
         XCTAssertTrue(app.navigationBars["新手引导 1/5"].waitForExistence(timeout: 10))
         readOnboardingDisclaimer()
-        let consent = app.switches["onboarding.consent"]
-        reveal(consent)
-        let native = consent.children(matching: .switch).firstMatch
-        (native.exists ? native : consent).coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.5)).tap()
+        enableOnboardingConsent()
         let next = app.buttons["onboarding.next"]
-        if !next.isEnabled {
-            consent.coordinate(withNormalizedOffset: CGVector(dx: 0.94, dy: 0.5)).tap()
-        }
         XCTAssertTrue(next.isEnabled)
         for page in 1...5 {
             XCTAssertTrue(app.navigationBars["新手引导 \(page)/5"].waitForExistence(timeout: 5))
