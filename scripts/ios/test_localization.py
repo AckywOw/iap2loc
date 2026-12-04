@@ -29,6 +29,7 @@ class LocalizationResourcesTests(unittest.TestCase):
                 self.assertNotRegex(value, r"[\u4e00-\u9fff]")
                 self.assertEqual(sorted(re.findall(r"\{\d+\}", key)),
                                  sorted(re.findall(r"\{\d+\}", value)))
+                self.assertEqual(re.findall(r"%(?:ld|@|s)", key), re.findall(r"%(?:ld|@|s)", value))
 
     def test_permissions_and_shared_activity_resources_are_localized(self):
         expected = {"NSLocationWhenInUseUsageDescription", "NSLocationAlwaysAndWhenInUseUsageDescription",
