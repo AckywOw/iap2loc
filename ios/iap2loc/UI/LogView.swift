@@ -175,6 +175,8 @@ struct LogView: View {
             }
         }
         .accessibilityIdentifier("logs.filter")
+        // Rebuild only the native picker's cached labels; the filter binding and log buffer live above it.
+        .id(appLanguage.code)
     }
 
     private var emptyState: some View {

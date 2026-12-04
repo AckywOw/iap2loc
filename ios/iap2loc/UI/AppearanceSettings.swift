@@ -17,6 +17,7 @@ struct AppearanceSettings: View {
                     .accessibilityIdentifier("appearance." + appearance.rawValue)
                     .accessibilityValue(settings.appearance == appearance ? L10n.text("已选择") : "")
                 }
+                .id(appLanguage.code)
             } footer: { Text(L10n.text("跟随系统会自动切换浅色与深色外观。")) }
         }.settingsCanvas().navigationTitle(L10n.text("外观"))
     }

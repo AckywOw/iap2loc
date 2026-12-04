@@ -26,6 +26,7 @@ struct MapStyleOptions: View {
                 }
                 .buttonStyle(.plain).accessibilityIdentifier("mapStyle.option.\(style.rawValue)")
             }
+            .id(appLanguage.code)
         }
         .padding(.vertical, 9)
         .liquidGlass(in: RoundedRectangle(cornerRadius: 24, style: .continuous))
