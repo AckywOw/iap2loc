@@ -265,7 +265,9 @@ final class InterfaceTests: XCTestCase {
         let native = toggle.children(matching: .switch).firstMatch
         let control = native.exists ? native : toggle
         if !next.isEnabled {
-            control.coordinate(withNormalizedOffset: CGVector(dx: native.exists ? 0.5 : 0.92, dy: 0.5)).tap()
+            let start = control.coordinate(withNormalizedOffset: CGVector(dx: native.exists ? 0.2 : 0.88, dy: 0.5))
+            start.press(forDuration: 0.15,
+                        thenDragTo: control.coordinate(withNormalizedOffset: CGVector(dx: native.exists ? 0.8 : 0.98, dy: 0.5)))
         }
         let enabled = XCTNSPredicateExpectation(predicate: NSPredicate(format: "enabled == true"), object: next)
         let result = XCTWaiter.wait(for: [enabled], timeout: 3)
@@ -990,12 +992,12 @@ final class InterfaceTests: XCTestCase {
         XCTAssertTrue(verboseRow.waitForExistence(timeout: 5))
         // Form exposes a labelled wrapper plus its native UISwitch. Operate on the
         // native child when present, so hit testing and value assertions use one control.
-        let nativeSwitch = verboseRow.switches.firstMatch
+        let nativeSwitch = verboseRow.children(matching: .switch).firstMatch
         let verbose = nativeSwitch.exists ? nativeSwitch : verboseRow
         let before = verbose.value as? String
         XCTAssertTrue(verbose.isHittable)
         print("Runtime switch before tap: value=\(String(describing: before)), frame=\(verbose.frame), tree=\(verbose.debugDescription)")
-        verbose.tap()
+        dragSwitch(verbose, to: before != "1", native: nativeSwitch.exists)
         print("Runtime switch after tap: native=\(String(describing: verbose.value)), row=\(String(describing: verboseRow.value)), tree=\(verboseRow.debugDescription)")
         capture("26-runtime-toggled")
         let changed = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
@@ -1007,12 +1009,20 @@ final class InterfaceTests: XCTestCase {
         app.buttons["settings.runtime"].tap()
         XCTAssertTrue(verbose.waitForExistence(timeout: 5))
         XCTAssertEqual(verbose.value as? String, enabled, "运行偏好应在返回后保留")
-        verbose.tap()
+        dragSwitch(verbose, to: before == "1", native: nativeSwitch.exists)
         let restored = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
             (verbose.value as? String) == before
         }, object: nil)
         XCTAssertEqual(XCTWaiter.wait(for: [restored], timeout: 5), .completed)
         capture("13-runtime")
+    }
+
+    private func dragSwitch(_ control: XCUIElement, to enabled: Bool, native: Bool) {
+        let left: CGFloat = native ? 0.2 : 0.88
+        let right: CGFloat = native ? 0.8 : 0.98
+        let start = control.coordinate(withNormalizedOffset: CGVector(dx: enabled ? left : right, dy: 0.5))
+        start.press(forDuration: 0.15,
+                    thenDragTo: control.coordinate(withNormalizedOffset: CGVector(dx: enabled ? right : left, dy: 0.5)))
     }
 
     func testContinuousPanelDrag() {
