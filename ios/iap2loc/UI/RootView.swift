@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct RootView: View {
+    @ObservedObject private var appLanguage = AppLanguageStore.shared
     @EnvironmentObject private var model: AppModel
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -12,15 +13,15 @@ struct RootView: View {
         // which would flatten the glass into a solid strip.
         TabView(selection: $selected) {
             ConsoleView(tab: $selected)
-                .tabItem { Label("控制台", systemImage: selected == 0 ? "location.fill" : "location") }
+                .tabItem { Label(L10n.text("控制台"), systemImage: selected == 0 ? "location.fill" : "location") }
                 .tag(0)
 
             LogView()
-                .tabItem { Label("日志", systemImage: selected == 1 ? "terminal.fill" : "terminal") }
+                .tabItem { Label(L10n.text("日志"), systemImage: selected == 1 ? "terminal.fill" : "terminal") }
                 .tag(1)
 
             SettingsView()
-                .tabItem { Label("设置", systemImage: selected == 2 ? "gearshape.fill" : "gearshape") }
+                .tabItem { Label(L10n.text("设置"), systemImage: selected == 2 ? "gearshape.fill" : "gearshape") }
                 .tag(2)
         }
         .onOpenURL { url in if url.scheme == "iap2loc" { selected = 0 } }
@@ -36,6 +37,10 @@ struct RootView: View {
         }
         .animation(reduceMotion ? nil : .easeOut(duration: 0.22), value: model.toast)
         .onAppear { model.setSceneActive(scenePhase == .active) }
+        .onReceive(appLanguage.$selection.dropFirst()) { _ in
+            // Only refresh presentation; never touch the accessory lifecycle or target.
+            DispatchQueue.main.async { model.refreshLocalizedPresentation() }
+        }
         .onChange(of: scenePhase) { phase in
             // The endpoint does not survive every suspension; rebuild it when the app returns
             // instead of leaving a stale "定位中" on screen.

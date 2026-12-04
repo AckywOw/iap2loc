@@ -15,6 +15,7 @@ enum DisclaimerDocument {
 }
 
 struct DisclaimerView: View {
+    @ObservedObject private var appLanguage = AppLanguageStore.shared
     @Environment(\.dismiss) private var dismiss
     var onReadComplete: () -> Void = {}
     @State private var recordedRead = false
@@ -29,10 +30,10 @@ struct DisclaimerView: View {
                         ForEach(Array(paragraphs.enumerated()), id: \.offset) { _, paragraph in
                             block(paragraph)
                         }
-                        Text("已阅读至末尾").font(.footnote).foregroundStyle(AppTheme.secondary)
+                        Text(L10n.text("已阅读至末尾")).font(.footnote).foregroundStyle(AppTheme.secondary)
                             .accessibilityIdentifier("disclaimer.end")
                     } else {
-                        Text("无法读取免责声明，请重新安装完整的应用。").foregroundStyle(AppTheme.error)
+                        Text(L10n.text("无法读取免责声明，请重新安装完整的应用。")).foregroundStyle(AppTheme.error)
                     }
                 }
                 .frame(maxWidth: 720, alignment: .leading).padding(20)
@@ -42,11 +43,11 @@ struct DisclaimerView: View {
               }
               .accessibilityIdentifier("disclaimer.scroll")
             .background(AppTheme.background)
-            .navigationTitle("免责声明").navigationBarTitleDisplayMode(.inline)
+            .navigationTitle(L10n.text("免责声明")).navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("完成") { dismiss() }.accessibilityIdentifier("disclaimer.done")
-                        .accessibilityValue(recordedRead ? "已阅读" : "未读完")
+                    Button(L10n.text("完成")) { dismiss() }.accessibilityIdentifier("disclaimer.done")
+                        .accessibilityValue(recordedRead ? L10n.text("已阅读") : L10n.text("未读完"))
                 }
             }
         }
@@ -104,6 +105,7 @@ enum DisclaimerReadingProgress {
 /// Read the real scroll geometry, including safe-area insets, after layout has settled.
 /// Eager paragraph layout prevents a lazy stack's estimated height from marking an early end.
 private struct DisclaimerScrollObserver: UIViewRepresentable {
+    @ObservedObject private var appLanguage = AppLanguageStore.shared
     var onReadComplete: () -> Void
     func makeUIView(context: Context) -> ObserverView { ObserverView(frame: .zero) }
     func updateUIView(_ view: ObserverView, context: Context) {

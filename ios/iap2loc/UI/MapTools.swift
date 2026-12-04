@@ -8,6 +8,7 @@ extension View {
 }
 
 struct MapStyleOptions: View {
+    @ObservedObject private var appLanguage = AppLanguageStore.shared
     let selection: ConsoleMapStyle
     var onSelect: (ConsoleMapStyle) -> Void
     var body: some View {

@@ -72,6 +72,7 @@ extension View {
 }
 
 private struct GlassSurface<S: Shape>: ViewModifier {
+    @ObservedObject private var appLanguage = AppLanguageStore.shared
     let shape: S
     let interactive: Bool
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
@@ -95,6 +96,7 @@ private struct GlassSurface<S: Shape>: ViewModifier {
 
 /// Group only neighbouring map controls; distant surfaces must not merge across the map.
 struct GlassGroup<Content: View>: View {
+    @ObservedObject private var appLanguage = AppLanguageStore.shared
     var spacing: CGFloat = 6
     @ViewBuilder var content: () -> Content
 
@@ -112,6 +114,7 @@ struct GlassGroup<Content: View>: View {
 }
 
 struct StatusPill: View {
+    @ObservedObject private var appLanguage = AppLanguageStore.shared
     let text: String
     var color: Color = AppTheme.accent
     var symbol: String? = nil
@@ -181,6 +184,7 @@ struct QuietActionStyle: ButtonStyle {
 }
 
 struct MetricView: View {
+    @ObservedObject private var appLanguage = AppLanguageStore.shared
     let title: String
     let value: String
     var unit = ""
