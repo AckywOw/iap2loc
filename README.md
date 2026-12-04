@@ -2,9 +2,9 @@
 
 **中文** · [English](README.en.md) · [日本語](README.ja.md)
 
-跨平台 iOS 虚拟定位客户端，支持 **Windows 10/11 x64**、**macOS Apple Silicon (arm64) / Intel (x64)** 与 **Android 8.0+**。
+跨平台 iOS 虚拟定位客户端，支持 **Windows 10/11 x64**、**macOS Apple Silicon (arm64) / Intel (x64)**、**Android 8.0+** 与 **iOS 16+**。
 
-通过 iAP2 协议向 iOS 设备下发定位信息（NMEA），并提供本地 Web 控制台管理设备、地图选点和参数。
+通过 iAP2 协议向 iOS 设备下发定位信息（NMEA），并提供本地 Web 控制台管理设备、地图选点和参数；安卓与 iOS 版是独立 App，后者在 iPhone 进程内注册虚拟配件，不需要蓝牙配对，也不需要电脑。
 
 > [!IMPORTANT]  
 > ## 支持 iOS 12.X - 27.X 的所有版本
@@ -24,6 +24,7 @@
 | macOS Apple Silicon | `iap2loc-macos-arm64.dmg` | macOS 蓝牙权限、已配对设备、MFi密钥 |
 | macOS Intel | `iap2loc-macos-x64.dmg` | macOS 蓝牙权限、已配对设备、MFi密钥 |
 | Android 8.0+ | `iap2loc-android.apk` | 带蓝牙的安卓手机、MFi密钥；App 内有新手引导，详见 [README-Android.md](README-Android.md) |
+| iOS 16+ | Actions Artifact 中的 `iap2loc-ios-unsigned.ipa` | iPhone 自身作为虚拟配件，无需蓝牙配对与电脑；未签名，需自签安装，详见 [README-iOS.md](README-iOS.md) |
 
 桌面发布版为自包含程序，通常无需另装 .NET；源码构建需要 **.NET 10 SDK**。macOS 版本为 ad-hoc 签名、**未进行 Apple Developer ID 公证**，仅在信任构建来源时通过系统设置批准打开，不要全局关闭 Gatekeeper。
 
@@ -46,6 +47,7 @@
 
 - **跨平台传输**：Windows 蓝牙、macOS IOBluetooth/SDP/RFCOMM、Android BluetoothSocket RFCOMM
 - **安卓 App**：同一个 Web 控制台、配置格式与全部功能，外加新手引导、前台服务后台发送与离线地图库，见 [README-Android.md](README-Android.md)
+- **iOS App**：原生 SwiftUI 控制台与进程内虚拟配件端点（CoreAccessories），地图用 MapKit，见 [README-iOS.md](README-iOS.md)
 - **Web 控制台**：设备列表、连接会话、单点 / 路径两种模式、实时调整、多设备管理；窄屏自适应排版，控制台日志可在高级设置里展开到面板底部。
 - **地图与坐标**：OpenStreetMap WGS-84 / 高德 GCJ-02，自动坐标转换；收藏点。
 - **单点模式**：直接在地图上选择坐标点，或填入目标经纬度。
@@ -116,9 +118,11 @@ bash scripts/package-macos.sh arm64 dist/iap2loc-macos-arm64.dmg
 # Intel Mac 改为 x64
 # Android：需要 JDK 17+ 与 Android SDK，详见 README-Android.md
 cd android && ./gradlew :core:test :app:assembleRelease
+# iOS：需要 macOS 与 Xcode 15+，详见 README-iOS.md
+brew install xcodegen && ./scripts/generate-ios-project.sh
 ```
 
-macOS 打包还需要 Xcode Command Line Tools（`clang`、`xcrun`）。[macOS 工作流](.github/workflows/macos.yml) 分别使用 ARM64 与 Intel runner 构建、挂载并冒烟测试 DMG。[Android 工作流](.github/workflows/android.yml) 运行单元测试（含与 C# 实现的逐字节比对和互通测试）、构建 APK 并在模拟器上冒烟测试。普通分支 push/PR 生成 Actions Artifact，不创建 Release。
+macOS 打包还需要 Xcode Command Line Tools（`clang`、`xcrun`）。[macOS 工作流](.github/workflows/macos.yml) 分别使用 ARM64 与 Intel runner 构建、挂载并冒烟测试 DMG。[Android 工作流](.github/workflows/android.yml) 运行单元测试（含与 C# 实现的逐字节比对和互通测试）、构建 APK 并在模拟器上冒烟测试。[iOS 工作流](.github/workflows/ios.yml) 在 macOS runner 上生成 Xcode 工程、跑 Swift 单元测试与 C# 黄金向量比对，并打包未签名 IPA。普通分支 push/PR 生成 Actions Artifact，不创建 Release。
 
 ### 推标签自动发布
 
@@ -129,15 +133,18 @@ git tag v0.3.0
 git push origin v0.3.0
 ```
 
-上面的版本号仅为示例，发布时使用尚未发布的新版本号。[统一发布工作流](.github/workflows/release.yml) 会并行调用 Windows、macOS 两种架构和 Android 构建；所有测试、lint、冒烟检查通过，并确认 Android 使用正式签名后，才创建草稿 Release。上传并确认七个附件齐全后，草稿自动转为公开版本，更新说明由 GitHub 自动生成。同一标签的发布会串行执行，不被普通分支 CI 取消。
+上面的版本号仅为示例，发布时使用尚未发布的新版本号。[统一发布工作流](.github/workflows/release.yml) 会并行调用 Windows、macOS 两种架构、Android 和 iOS 构建；所有配置的验证通过，并确认 Android 使用正式签名后，才创建草稿 Release。上传并确认五个安装包齐全后，草稿自动转为公开版本，更新说明由 GitHub 自动生成。iOS 默认仅做冒烟验证，显式开启 `debug` 才运行完整单元与 UI 测试。同一标签的发布会串行执行，不被普通分支 CI 取消。
 
 标签遵循带 `v` 前缀的 SemVer，例如 `v0.3.0` 为正式版，`v0.3.0-rc.1`、`v0.3.0-beta.1`、`v0.2.1-android` 为预发布；也支持 `+build.1` 构建元数据。格式错误会在平台构建前失败。
 
-| 平台 | 安装包 | 校验文件 |
-| --- | --- | --- |
-| Windows | `iap2loc-windows-x64.exe` | `iap2loc-windows-x64.exe.sha256` |
-| macOS | `iap2loc-macos-arm64.dmg`、`iap2loc-macos-x64.dmg` | `iap2loc-macos.sha256` |
-| Android | `iap2loc-android.apk` | `iap2loc-android.apk.sha256` |
+| 平台 | 安装包 |
+| --- | --- |
+| Windows | `iap2loc-windows-x64.exe` |
+| macOS | `iap2loc-macos-arm64.dmg`、`iap2loc-macos-x64.dmg` |
+| Android | `iap2loc-android.apk` |
+| iOS | `iap2loc-ios.ipa`（未签名，需要重签名安装） |
+
+Release 直接提供上述文件，不额外压缩 IPA 或附带独立 SHA256 文件。构建与上传前仍校验文件完整性，内部校验清单保留在 Actions artifact。
 
 Android 发布需配置[四项 APK 签名 Secrets](README-Android.md#签名与-ci)；APK 不含身份材料，用户在 App 内自行导入。发布使用仓库自带的 `GITHUB_TOKEN`，无需额外 PAT。配置自检和模拟发布测试在相关 PR 中运行，不使用真实身份或创建真实 Release。
 

@@ -1,0 +1,12 @@
+# Shell scripts must keep LF so they run on the CI runners, whatever the local autocrlf is.
+*.sh text eol=lf
+scripts/* text eol=lf
+*.swift text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf
+*.pbxproj text eol=lf
+*.plist text eol=lf
+*.md text eol=lf
+*.json text eol=lf
+*.kt text eol=lf
+*.cs text eol=lf
