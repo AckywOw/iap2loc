@@ -68,6 +68,12 @@ final class LaunchSmokeTests: XCTestCase {
         XCTAssertTrue(mode.buttons["Point"].exists)
         XCTAssertTrue(mode.buttons["Route"].exists)
         mode.buttons["Route"].tap()
+        XCTAssertLessThanOrEqual(app.buttons["console.status"].frame.height, 54)
+        let points = app.descendants(matching: .any)["console.metric.points"]
+        XCTAssertTrue(points.waitForExistence(timeout: 5))
+        let separated = NSPredicate { _, _ in points.frame.minY >= mode.frame.maxY - 1 }
+        expectation(for: separated, evaluatedWith: nil)
+        waitForExpectations(timeout: 5)
         let console = XCTAttachment(screenshot: app.screenshot())
         console.name = "localization-english-console"
         console.lifetime = .keepAlways

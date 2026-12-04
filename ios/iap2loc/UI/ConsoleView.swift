@@ -281,6 +281,8 @@ struct ConsoleView: View {
                 Text(model.locationStatus.title)
                     .font(.footnote.weight(.semibold))
                     .foregroundStyle(AppTheme.text)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
                 if model.locationState == .preparing || model.locationState == .stopping {
                     ProgressView()
                         .controlSize(.mini)

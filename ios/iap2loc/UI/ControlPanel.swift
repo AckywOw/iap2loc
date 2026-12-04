@@ -384,8 +384,8 @@ struct ControlPanel: View {
     private var pathOverview: some View {
         VStack(spacing: 10) {
             HStack(spacing: 10) {
-                metric(L10n.text("路径点"), "\(model.route.count)")
-                metric(L10n.text("总长"), model.target.routeLengthMeters.distanceText)
+                metric(L10n.text("路径点"), "\(model.route.count)", id: "console.metric.points")
+                metric(L10n.text("总长"), model.target.routeLengthMeters.distanceText, id: "console.metric.length")
                 metric(L10n.text("到达时间"), model.pathArrivalText, id: "console.metric.arrival")
             }
             PathProgressControls(model: model)
