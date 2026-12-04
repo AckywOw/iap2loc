@@ -166,12 +166,12 @@ final class MapOverlayTests: XCTestCase {
         coordinator.mapView(map, regionDidChangeAnimated: false)
         let near = map.convert(MKCoordinateRegion(ring.boundingMapRect), toRectTo: map).width
         XCTAssertFalse(map.annotations.contains { $0 is TargetAnnotation })
-        XCTAssertTrue(map.accessibilityValue?.contains("随机偏移范围") == true)
+        XCTAssertTrue(map.accessibilityValue?.contains(L10n.text("随机偏移范围")) == true)
         map.setRegion(MKCoordinateRegion(center: point, latitudinalMeters: 10000, longitudinalMeters: 10000), animated: false)
         coordinator.mapViewDidChangeVisibleRegion(map)
         let far = map.convert(MKCoordinateRegion(ring.boundingMapRect), toRectTo: map).width
         XCTAssertEqual(map.annotations.filter { $0 is TargetAnnotation }.count, 1)
-        XCTAssertTrue(map.accessibilityValue?.contains("目标标记") == true)
+        XCTAssertTrue(map.accessibilityValue?.contains(L10n.text("目标标记")) == true)
         coordinator.mapView(map, regionDidChangeAnimated: false)
         XCTAssertEqual(map.annotations.filter { $0 is TargetAnnotation }.count, 1, "camera callbacks must not stack markers")
         map.setRegion(MKCoordinateRegion(center: point, latitudinalMeters: 500, longitudinalMeters: 500), animated: false)

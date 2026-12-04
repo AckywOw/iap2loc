@@ -1,5 +1,16 @@
 import SwiftUI
 
+private enum LogFilter: String, CaseIterable {
+    case all, errors, protocolEvents
+    var title: String {
+        switch self {
+        case .all: return L10n.text("全部")
+        case .errors: return L10n.text("异常")
+        case .protocolEvents: return L10n.text("协议")
+        }
+    }
+}
+
 struct LogView: View {
     @ObservedObject private var appLanguage = AppLanguageStore.shared
     @State private var lines: [LogLine] = []
@@ -7,15 +18,15 @@ struct LogView: View {
     @State private var follow = true
     @State private var timer: Timer?
     @State private var query = ""
-    @State private var filter = L10n.text("全部")
+    @State private var filter = LogFilter.all
     @State private var showActions = false
     @Environment(\.dynamicTypeSize) private var typeSize
 
     private var visibleLines: [LogLine] {
         lines.filter { line in
-            let matchesLevel = filter == L10n.text("全部") ||
-                (filter == L10n.text("异常") && ["warn", "error"].contains(line.level)) ||
-                (filter == L10n.text("协议") && ["trace", "step"].contains(line.level))
+            let matchesLevel = filter == .all ||
+                (filter == .errors && ["warn", "error"].contains(line.level)) ||
+                (filter == .protocolEvents && ["trace", "step"].contains(line.level))
             return matchesLevel && (query.isEmpty || line.text.localizedCaseInsensitiveContains(query) ||
                                     line.level.localizedCaseInsensitiveContains(query))
         }
@@ -159,16 +170,17 @@ struct LogView: View {
 
     private var levelPicker: some View {
         Picker(L10n.text("日志筛选"), selection: $filter) {
-            Text(L10n.text("全部")).tag(L10n.text("全部"))
-            Text(L10n.text("异常")).tag(L10n.text("异常"))
-            Text(L10n.text("协议")).tag(L10n.text("协议"))
+            ForEach(LogFilter.allCases, id: \.self) { filter in
+                Text(filter.title).tag(filter)
+            }
         }
+        .accessibilityIdentifier("logs.filter")
     }
 
     private var emptyState: some View {
         VStack(alignment: .leading, spacing: 12) {
             Image(systemName: "terminal").font(.largeTitle).foregroundStyle(AppTheme.cyan)
-            Text(query.isEmpty && filter == L10n.text("全部") ? L10n.text("等待新的事件") : L10n.text("没有匹配的记录"))
+            Text(query.isEmpty && filter == .all ? L10n.text("等待新的事件") : L10n.text("没有匹配的记录"))
                 .font(.headline).foregroundStyle(AppTheme.text)
             Text(L10n.text("配件连接与定位上报的真实事件将显示在这里。导出操作会保留完整缓冲日志。"))
                 .font(.subheadline).foregroundStyle(AppTheme.secondary)

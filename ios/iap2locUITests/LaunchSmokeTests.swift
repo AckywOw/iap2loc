@@ -28,6 +28,8 @@ final class LaunchSmokeTests: XCTestCase {
         app.launchArguments = ["-onboardingDone", "YES", "-AppleLanguages", "(en)", "-AppleLocale", "en_US", "-appLanguage", "system"]
         app.launch()
         XCTAssertTrue(app.tabBars.buttons["Settings"].waitForExistence(timeout: 15))
+        app.tabBars.buttons["Logs"].tap()
+        XCTAssertTrue(app.segmentedControls["logs.filter"].buttons["All"].isSelected)
         app.tabBars.buttons["Settings"].tap()
         let language = app.buttons["settings.language"]
         for _ in 0..<4 where !language.isHittable { app.swipeUp() }
@@ -36,6 +38,9 @@ final class LaunchSmokeTests: XCTestCase {
         app.buttons["language.zh-Hans"].tap()
         XCTAssertTrue(app.navigationBars["语言"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.tabBars.buttons["控制台"].exists)
+        app.tabBars.buttons["日志"].tap()
+        XCTAssertTrue(app.segmentedControls["logs.filter"].buttons["全部"].isSelected)
+        app.tabBars.buttons["设置"].tap()
         let screenshot = XCTAttachment(screenshot: app.screenshot())
         screenshot.name = "localization-chinese"
         screenshot.lifetime = .keepAlways
