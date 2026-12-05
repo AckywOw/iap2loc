@@ -328,6 +328,7 @@ struct ControlPanel: View {
                     .buttonHint(L10n.text("查看和编辑路径点")) { model.showToast($0) }
                 }
             }
+            .labelStyle(ConsoleActionLabelStyle())
             if typeSize.isAccessibilitySize && model.targetSelected {
                 Button(action: onFavorite) { Label(model.currentFavorite == nil ? (model.draft.mode == .path ? L10n.text("收藏整条轨迹") : L10n.text("收藏当前坐标")) : L10n.text("已收藏"), systemImage: model.currentFavorite == nil ? "heart" : "heart.fill") }
                     .frame(maxWidth: .infinity, minHeight: 44)
@@ -417,6 +418,28 @@ struct ControlPanel: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier(id.isEmpty ? "console.metric.\(title)" : id)
+    }
+}
+
+/// Center the icon above its title so narrow route actions share the same alignment and height.
+private struct ConsoleActionLabelStyle: LabelStyle {
+    @ScaledMetric(relativeTo: .body) private var iconHeight: CGFloat = 18
+    @ScaledMetric(relativeTo: .footnote) private var titleHeight: CGFloat = 32
+
+    func makeBody(configuration: Configuration) -> some View {
+        VStack(spacing: 6) {
+            configuration.icon
+                .font(.body)
+                .frame(maxWidth: .infinity)
+                .frame(height: iconHeight)
+                .accessibilityHidden(true)
+            configuration.title
+                .multilineTextAlignment(.center)
+                .lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, minHeight: titleHeight, alignment: .top)
+        }
+        .padding(.vertical, 8)
     }
 }
 

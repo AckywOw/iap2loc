@@ -148,7 +148,7 @@
 "完成" = "Done";
 "定位中" = "Running";
 "定位到{0}" = "Set target to {0}";
-"定位参数" = "Location Parameters";
+"定位参数" = "Location Config";
 "定位坐标诊断" = "Coordinate Diagnostics";
 "定位是否生效取决于系统融合策略，本项目不保证绕过任何检测。" = "Location adoption depends on the system's location fusion policy. This project does not guarantee bypassing any detection.";
 "定位权限已关闭，请在系统设置中允许 iap2loc 使用定位" = "Location permission is off. Allow iap2loc to use location in system Settings";

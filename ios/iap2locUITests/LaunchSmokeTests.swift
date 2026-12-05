@@ -78,5 +78,29 @@ final class LaunchSmokeTests: XCTestCase {
         console.name = "localization-english-console"
         console.lifetime = .keepAlways
         add(console)
+
+        let handle = app.buttons["console.panel.toggle"]
+        for _ in 0..<3 where handle.value as? String != "Full Screen" {
+            handle.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+                .press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: .zero)
+                    .withOffset(CGVector(dx: handle.frame.midX, dy: 130)))
+        }
+        let config = app.buttons["console.config"]
+        let details = app.scrollViews["console.panel.details"]
+        for _ in 0..<8 where !config.isHittable { details.swipeUp() }
+        XCTAssertTrue(config.isHittable)
+        XCTAssertTrue(config.label.contains("Location Config"))
+        let gpx = app.buttons["console.gpx"], route = app.buttons["console.route"]
+        XCTAssertTrue(gpx.isHittable)
+        XCTAssertTrue(route.isHittable)
+        XCTAssertEqual(config.frame.height, gpx.frame.height, accuracy: 1)
+        XCTAssertEqual(config.frame.height, route.frame.height, accuracy: 1)
+        XCTAssertEqual(config.frame.width, route.frame.width, accuracy: 1)
+        let actions = XCTAttachment(screenshot: app.screenshot())
+        actions.name = "localization-english-route-actions"
+        actions.lifetime = .keepAlways
+        add(actions)
+        config.tap()
+        XCTAssertTrue(app.navigationBars["Location Config"].waitForExistence(timeout: 5))
     }
 }
