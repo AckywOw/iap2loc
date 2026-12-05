@@ -259,6 +259,7 @@ struct ControlPanel: View {
                     .buttonHint(L10n.text("仅暂停路径前进，定位连接保持运行")) { model.showToast($0) }
                     stopButton
                 }
+                .labelStyle(ConsoleActionLabelStyle(titleHeight: 44))
             } else { stopButton }
 
         case .idle, .failed:
@@ -425,6 +426,10 @@ struct ControlPanel: View {
 private struct ConsoleActionLabelStyle: LabelStyle {
     @ScaledMetric(relativeTo: .body) private var iconHeight: CGFloat = 18
     @ScaledMetric(relativeTo: .footnote) private var titleHeight: CGFloat = 32
+
+    init(titleHeight: CGFloat = 32) {
+        _titleHeight = ScaledMetric(wrappedValue: titleHeight, relativeTo: .footnote)
+    }
 
     func makeBody(configuration: Configuration) -> some View {
         VStack(spacing: 6) {
