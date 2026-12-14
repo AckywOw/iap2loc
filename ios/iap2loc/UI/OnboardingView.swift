@@ -70,7 +70,7 @@ struct OnboardingView: View {
             }
         }
         .sheet(isPresented: $showDisclaimer, onDismiss: syncDisclaimerRead) {
-            DisclaimerView {
+            DisclaimerView(requiresReading: !hasReadDisclaimer) {
                 hasReadDisclaimer = true
                 model.settings.disclaimerReadDigest = DisclaimerDocument.revision
             }
@@ -152,10 +152,16 @@ struct OnboardingView: View {
     }
 
     private var devicePage: some View {
-        pageScaffold(title: L10n.text("让 iPhone 采信定位"), subtitle: L10n.text("导入有效身份后，选择目标并点击「启动定位」，再确认左上角的定位状态。")) {
-            step(1, L10n.text("允许访问定位"), L10n.text("点击「开始使用」后允许定位访问，以查看系统位置并确认定位结果。"))
-            step(2, L10n.text("选择目标并启动"), L10n.text("配件会自动连接。点击定位状态可查看连接详情；地图上的系统蓝点用于对照定位。"))
-            step(3, L10n.text("如果系统仍显示原位置"), L10n.text("可尝试关闭 Wi-Fi、蜂窝数据和定位服务，等待约十秒，再只打开定位服务并查看系统地图。定位稳定后恢复网络；仍未更新时可重启 iPhone 后再试。"))
+        pageScaffold(title: L10n.text("让 iPhone 采信定位"), subtitle: L10n.text("启动定位后，如果左上角显示「未生效」，可以刷新系统定位缓存。")) {
+            step(1, L10n.text("添加快捷指令"), L10n.text("轻点下方「添加快捷方式」，保留「打开定位服务」原名。点击「开始使用」后允许访问定位。"))
+            step(2, L10n.text("触发刷新"), L10n.text("长按左上角「未生效」，或轻点状态后选择「刷新定位缓存」。也可以在展开的灵动岛或实时活动横幅中点击刷新按钮。"))
+            step(3, L10n.text("跟随画中画提示操作"), L10n.text("进入设置后关闭定位服务，等 20 秒倒计时结束再打开。若提示开启飞行模式，请开启后按提示再试一次。"))
+            Button(action: LocationSettingsShortcut.install) {
+                Label(L10n.text("添加快捷方式"), systemImage: "plus.app")
+                    .frame(maxWidth: .infinity, minHeight: 32)
+            }
+            .buttonStyle(.bordered).controlSize(.large).tint(AppTheme.accent)
+            .accessibilityIdentifier("onboarding.addLocationShortcut")
         }
     }
 
@@ -163,26 +169,32 @@ struct OnboardingView: View {
         switch status {
         case .stopped: return L10n.text("身份有效，但尚未启动定位，或配件连接已结束。")
         case .unauthenticated: return L10n.text("尚未导入有效身份，或配件认证未通过；请检查私钥与证书。")
-        case .ineffective: return L10n.text("配件已连接，但系统尚未回报有效的配件定位，或定位数据已过期。")
-        case .effective: return L10n.text("定位正在运行，系统已回报本次连接产生的有效配件定位。")
+        case .ineffective: return L10n.text("配件已连接，但系统定位已过期、来源不符或超出允许范围。")
+        case .effective: return L10n.text("系统已采纳配件定位。单点模式按发送精度判断，路径模式按移动速度调整允许距离。")
         }
+    }
+
+    private var acknowledgement: AttributedString {
+        var text = AttributedString(L10n.text("点击下一步，即表示您已阅读并知悉") + " ")
+        var link = AttributedString(L10n.text("免责声明"))
+        link.foregroundColor = AppTheme.accent
+        text.append(link)
+        return text
     }
 
     private var footer: some View {
         VStack(spacing: 12) {
             if page == 0 {
-                HStack(spacing: 8) {
-                    HStack(spacing: 4) {
-                        Text(L10n.text("点击下一步，即表示您已阅读并知悉"))
-                        Button(L10n.text("免责声明")) { showDisclaimer = true }
-                            .buttonStyle(.plain).foregroundStyle(AppTheme.accent)
-                            .fixedSize()
-                            .padding(.vertical, 12)
-                            .accessibilityIdentifier("onboarding.disclaimer")
-                            .accessibilityValue(hasReadDisclaimer ? L10n.text("已阅读") : L10n.text("未读完"))
-                    }
-                    .fixedSize(horizontal: false, vertical: true)
+                Button { showDisclaimer = true } label: {
+                    Text(acknowledgement)
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("onboarding.disclaimer")
+                .accessibilityValue(hasReadDisclaimer ? L10n.text("已阅读") : L10n.text("未读"))
                 .font(.footnote)
             }
         HStack(spacing: 12) {

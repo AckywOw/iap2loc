@@ -30,6 +30,28 @@ struct LocationStatusSnapshot: Codable, Hashable {
     var validUntil: Date?
     var languageCode: String? = nil
 
+    struct Route: Codable, Hashable {
+        let progress: Int
+        let arrival: String
+        let speedKmh: Int
+        let paused: Bool
+        let session: String
+        var canDecrease = false
+        var canIncrease = false
+    }
+    var route: Route?
+    var pointName: String?
+    var coordinates: String?
+    var accuracy: Double?
+    var altitude: Double?
+    var refreshing: Bool?
+    var refreshURL: URL? = nil
+
+    var activityURL: URL? {
+        if status == .ineffective, let refreshURL { return refreshURL }
+        return URL(string: "iap2loc://console")
+    }
+
     /// A suspended process cannot promise continued adoption. Expire the confirmation on the
     /// lock screen even when no further app callback can execute.
     func status(at now: Date, stale: Bool = false) -> LocationStatus {

@@ -35,14 +35,9 @@ final class LaunchSmokeTests: XCTestCase {
         let done = app.buttons["disclaimer.done"]
         XCTAssertTrue(done.waitForExistence(timeout: 15), "unread disclaimer must open automatically")
         done.tap()
-        XCTAssertFalse(app.switches["onboarding.consent"].exists)
-        let next = app.buttons["onboarding.next"]
-        XCTAssertTrue(next.isEnabled)
-        next.tap()
         let warning = app.alerts["Please read the entire disclaimer"]
         XCTAssertTrue(warning.waitForExistence(timeout: 5))
         warning.buttons.firstMatch.tap()
-        app.buttons["onboarding.disclaimer"].tap()
         XCTAssertTrue(done.waitForExistence(timeout: 5))
         let scroll = app.scrollViews["disclaimer.scroll"]
         let end = app.staticTexts["disclaimer.end"]
@@ -58,6 +53,10 @@ final class LaunchSmokeTests: XCTestCase {
         let read = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "Read"), object: done)
         XCTAssertEqual(XCTWaiter.wait(for: [read], timeout: 5), .completed)
         done.tap()
+        let next = app.buttons["onboarding.next"]
+        XCTAssertTrue(next.waitForExistence(timeout: 5))
+        XCTAssertTrue(next.isEnabled)
+        XCTAssertFalse(app.switches["onboarding.consent"].exists)
         let welcome = XCTAttachment(screenshot: app.screenshot())
         welcome.name = "onboarding-next-disclaimer-english"
         welcome.lifetime = .keepAlways
@@ -75,6 +74,10 @@ final class LaunchSmokeTests: XCTestCase {
         next.tap()
         XCTAssertTrue(app.navigationBars["Getting Started 6/6"].waitForExistence(timeout: 5))
         XCTAssertTrue(next.label.contains("Get Started"))
+        let install = app.buttons["onboarding.addLocationShortcut"]
+        let guide = app.scrollViews.containing(.button, identifier: "onboarding.addLocationShortcut").firstMatch
+        for _ in 0..<4 where !install.isHittable { guide.swipeUp() }
+        XCTAssertTrue(install.isHittable, "the final page must offer the actual shortcut installation link")
     }
 
     func testAppLaunchAndMainDestinations() {
@@ -87,6 +90,14 @@ final class LaunchSmokeTests: XCTestCase {
         XCTAssertTrue(app.buttons["console.start"].exists)
         XCTAssertFalse(app.buttons["console.start"].isEnabled)
         app.buttons["console.status"].tap()
+        let refresh = app.buttons["connection.refresh"]
+        XCTAssertTrue(refresh.waitForExistence(timeout: 5))
+        XCTAssertTrue(refresh.isHittable)
+        XCTAssertFalse(refresh.isEnabled, "refreshing must not start a location session or fabricate adoption")
+        let shortcut = app.buttons["connection.refresh.installShortcut"]
+        for _ in 0..<3 where !shortcut.isHittable { app.swipeUp() }
+        XCTAssertTrue(shortcut.isHittable)
+        for _ in 0..<3 where !app.descendants(matching: .any)["connection.coordinatePolicy"].isHittable { app.swipeDown() }
         XCTAssertTrue(app.descendants(matching: .any)["connection.coordinatePolicy"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.descendants(matching: .any)["connection.adoption"].exists)
         let source = app.descendants(matching: .any)["connection.adoption"].value as? String ?? ""
@@ -154,6 +165,10 @@ final class LaunchSmokeTests: XCTestCase {
         add(english)
         app.buttons["language.system"].tap()
         XCTAssertTrue(app.tabBars.buttons["Console"].exists)
+        app.navigationBars["Language"].buttons.element(boundBy: 0).tap()
+        let export = app.buttons["settings.exportLogs"]
+        for _ in 0..<4 where !export.isHittable { app.swipeUp() }
+        XCTAssertTrue(export.label.contains("Export Logs"))
         app.tabBars.buttons["Console"].tap()
         XCTAssertTrue(app.buttons["console.start"].label.contains("Start Location"))
         app.buttons["console.status"].tap()

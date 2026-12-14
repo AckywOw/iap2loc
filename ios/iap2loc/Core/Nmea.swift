@@ -3,6 +3,18 @@ import Foundation
 /// Encodes a fix as the NMEA stream the iPhone expects inside a 0xFFFB LocationInformation
 /// message. Only GGA and RMC are ever sent: 0xFFFA can only subscribe to those two.
 enum Nmea {
+    struct Frame: Equatable {
+        let point: GeoPoint
+        let accuracy: Double
+        let altitude: Double
+        let speedMps: Double
+
+        func adoptionRadius(isRoute: Bool) -> Double {
+            // Allow two seconds of movement between transmission and Core Location feedback.
+            isRoute ? max(5, speedMps * 2) : accuracy
+        }
+    }
+
     static let knotsPerMetrePerSecond = 1.94384449
 
     private static let utcCalendar: Calendar = {
@@ -21,7 +33,8 @@ enum Nmea {
         accuracyMeters: Double?,
         quality: Int,
         satellites: Int,
-        utc: Date
+        utc: Date,
+        encodedFrame: ((Frame) -> Void)? = nil
     ) -> String {
         precondition(latitude.isFinite && latitude >= -90 && latitude <= 90, "latitude must be within -90..90")
         precondition(longitude.isFinite && longitude >= -180 && longitude <= 180, "longitude must be within -180..180")
@@ -33,8 +46,8 @@ enum Nmea {
         let time = String(format: "%02d%02d%02d.00", hour, minute, second)
         let date = String(format: "%02d%02d%02d", parts.day ?? 1, parts.month ?? 1, (parts.year ?? 2000) % 100)
 
-        let (latitudeText, latitudeHemisphere) = coordinate(latitude, latitude: true)
-        let (longitudeText, longitudeHemisphere) = coordinate(longitude, latitude: false)
+        let (latitudeText, latitudeHemisphere, lat) = coordinate(latitude, latitude: true)
+        let (longitudeText, longitudeHemisphere, lon) = coordinate(longitude, latitude: false)
 
         let hdop: Double
         if let accuracyMeters, accuracyMeters.isFinite, accuracyMeters > 0 {
@@ -42,6 +55,7 @@ enum Nmea {
         } else {
             hdop = 1.0
         }
+        let hdopText = fixed(hdop, 1)
         let altitude = altitudeMeters.flatMap { $0.isFinite ? fixed($0, 1) : nil } ?? "0.0"
 
         var payload = ""
@@ -51,7 +65,7 @@ enum Nmea {
             longitudeText + "," + longitudeHemisphere + "," +
             String(min(8, max(0, quality))) + "," +
             String(format: "%02d", min(99, max(0, satellites))) + "," +
-            fixed(hdop, 1) + "," + altitude + ",M,0.0,M,,"
+            hdopText + "," + altitude + ",M,0.0,M,,"
         append(&payload, gga)
 
         let speed: String
@@ -60,6 +74,10 @@ enum Nmea {
         } else {
             speed = "0.00"
         }
+
+        // Use the same HDOP scale and rounding as the outgoing GGA and RMC sentences.
+        encodedFrame?(Frame(point: GeoPoint(lat, lon), accuracy: (Double(hdopText) ?? 1) * 5,
+                            altitude: Double(altitude) ?? 0, speedMps: (Double(speed) ?? 0) / knotsPerMetrePerSecond))
 
         // An unknown course stays empty: 0.00 would claim the vehicle heads north.
         let course = bearingDegrees.flatMap { $0.isFinite ? fixed($0, 2) : nil } ?? ""
@@ -75,7 +93,7 @@ enum Nmea {
         payload += "$" + body + "*" + checksum(body) + "\r\n"
     }
 
-    private static func coordinate(_ value: Double, latitude: Bool) -> (String, String) {
+    private static func coordinate(_ value: Double, latitude: Bool) -> (String, String, Double) {
         let absolute = abs(value)
         var degrees = Int(absolute)
         var minutes = (absolute - Double(degrees)) * 60.0
@@ -94,7 +112,8 @@ enum Nmea {
             hemisphere = value >= 0 ? "E" : "W"
         }
 
-        return (degreeText + minuteText, hemisphere)
+        let encoded = Double(degrees) + (Double(minuteText) ?? minutes) / 60
+        return (degreeText + minuteText, hemisphere, value < 0 ? -encoded : encoded)
     }
 
     private static func checksum(_ body: String) -> String {

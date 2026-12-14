@@ -27,6 +27,7 @@ struct SessionSnapshot: Identifiable, Equatable {
     var stage: SessionStage
     var link: String
     var sent: Int
+    var sentPosition: LocationSession.SentPosition?
     var error: String?
     var hasIdentity: Bool
     var identification: IdentificationState?
@@ -55,6 +56,7 @@ struct SessionSnapshot: Identifiable, Equatable {
                   sent: session.sent, error: session.lastError, hasIdentity: session.hasIdentity,
                   identification: session.identification, authenticationFailed: session.authenticationFailed,
                   subscribed: session.subscribed, authenticated: session.authenticated)
+        sentPosition = session.sentPosition
     }
 }
 
@@ -145,6 +147,126 @@ final class AppModel: ObservableObject {
     /// Owns the virtual accessory lifecycle. The UI only ever asks it to start or stop a location.
     let statusStore = LocationStatusStore()
     private let liveActivity = LocationLiveActivityController()
+    lazy var locationRefresh = LocationRefreshController(model: self)
+    private var activitySession = UUID().uuidString
+    @Published var showActivitySpeed = false
+    var currentRefreshURL: URL? {
+        guard locationStatus == .ineffective, hasRunningSession, !locationRefresh.state.phase.isActive else { return nil }
+        return URL(string: "iap2loc://refresh/" + activitySession)
+    }
+
+    func handleRouteLink(_ url: URL) {
+        guard hasRunningSession, draft.mode == .path, locationStatus == .effective,
+              url.pathComponents.dropFirst().first == activitySession else { return }
+        if url.host == "speed" {
+            if ["plus", "minus"].contains(url.lastPathComponent) {
+                adjustActivitySpeed(session: activitySession, increase: url.lastPathComponent == "plus")
+            } else { showActivitySpeed = true }
+        } else if url.host == "playback", ["pause", "resume"].contains(url.lastPathComponent),
+                  pathMovementPaused != (url.lastPathComponent == "pause") {
+            togglePathMovement()
+        }
+    }
+
+    private var openingRefreshLink = false
+
+    func handleRefreshLink(_ url: URL) async {
+        guard !openingRefreshLink, url.lastPathComponent == activitySession else { return }
+        openingRefreshLink = true
+        defer { openingRefreshLink = false }
+        // A widget URL can arrive before scenePhase and the key window become active.
+        // Do not enter the refresh state until PiP can attach its source.
+        Log.info("PiP refresh link received, foreground=\(sceneActive)")
+        let ready = await Self.waitForRefreshWindow {
+            self.sceneActive && UIApplication.shared.applicationState == .active && RefreshVideo.activeWindow != nil
+        }
+        guard ready else {
+            Log.warn("PiP refresh link: foreground window unavailable")
+            return
+        }
+        updateLocationStatus()
+        guard currentRefreshURL == url else {
+            Log.info("PiP refresh link no longer applicable: \(locationStatus.rawValue)")
+            return
+        }
+        await locationRefresh.start(promptURL: url)
+    }
+
+    static func waitForRefreshWindow(attempts: Int = 100, ready: () -> Bool) async -> Bool {
+        for _ in 0..<attempts {
+            guard !Task.isCancelled else { return false }
+            if ready() { return true }
+            do { try await Task.sleep(nanoseconds: 30_000_000) }
+            catch { return false }
+        }
+        return false
+    }
+
+    private var activitySnapshot: LocationStatusSnapshot {
+        var snapshot = statusStore.snapshot
+        snapshot.refreshURL = currentRefreshURL
+        snapshot.refreshing = locationRefresh.state.phase.isActive
+        if snapshot.status == .effective {
+            if draft.mode == .path {
+                let fraction = target.routeLengthMeters > 0 ? target.pathTravelledMeters / target.routeLengthMeters : 0
+                let speed = target.pathTimed ? (sentFrame?.speedMps ?? 0) * 3.6 : (Double(draft.pathSpeedKmh) ?? 0)
+                let range = pathSpeedProfile.range
+                snapshot.route = .init(progress: Int((min(1, max(0, fraction)) * 100).rounded()),
+                                       arrival: pathArrivalText,
+                                       speedKmh: Int(speed.rounded()),
+                                       paused: pathMovementPaused, session: activitySession,
+                                       canDecrease: !target.pathTimed && speed > range.lowerBound,
+                                       canIncrease: !target.pathTimed && speed < range.upperBound)
+            } else if let point = sentPoint {
+                snapshot.accuracy = sentFrame?.accuracy
+                snapshot.altitude = sentFrame?.altitude
+                snapshot.pointName = Self.activityPointName(targetName)
+                snapshot.coordinates = Self.activityCoordinates(point)
+            }
+        }
+        return snapshot
+    }
+
+    static func activityPointName(_ name: String?) -> String? {
+        guard let name = name?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty else { return nil }
+        return String(name.prefix(100))
+    }
+
+    static func activityCoordinates(_ point: GeoPoint) -> String {
+        String(format: "%.2f, %.2f", point.latitude, point.longitude)
+    }
+
+    static func activitySpeed(_ speed: Double, increase: Bool, range: ClosedRange<Double>) -> Double {
+        min(range.upperBound, max(range.lowerBound, speed + (increase ? 5 : -5)))
+    }
+
+    private func adjustActivitySpeed(session: String, increase: Bool) {
+        guard activitySession == session, hasRunningSession,
+              locationStatus == .effective, draft.mode == .path, !target.pathTimed,
+              let speed = Double(draft.pathSpeedKmh) else { return }
+        let range = pathSpeedProfile.range
+        let next = Self.activitySpeed(speed, increase: increase, range: range)
+        guard next != speed else { return }
+        setQuickParameter(\.pathSpeedKmh, value: next)
+        updateLocationStatus()
+    }
+
+    private func prepareActivitySession() {
+        activitySession = UUID().uuidString
+        if #available(iOS 17.0, *) {
+            RouteSpeedIntent.apply = { [weak self] session, increase in
+                self?.adjustActivitySpeed(session: session, increase: increase)
+            }
+            RoutePlaybackIntent.apply = { [weak self] session, pause in
+                guard let self, self.activitySession == session, self.hasRunningSession,
+                      self.locationStatus == .effective, self.draft.mode == .path,
+                      self.pathMovementPaused != pause else { return }
+                self.togglePathMovement()
+                self.updateLocationStatus()
+            }
+        }
+    }
+
     private var connectionBeganAt: Date?
     private var authenticationRejected = false
     private var wasConnected = false
@@ -268,19 +390,26 @@ final class AppModel: ObservableObject {
 
     var accessoryDiagnostic: String? { accessory.diagnostic }
 
-    /// The target as the accessory streams it.
+    /// Static point or route origin, independent of playback.
     var targetPoint: GeoPoint {
         GeoPoint(target.resolvedLatitude, target.resolvedLongitude)
     }
 
-    /// The target drawn on Apple Maps: same place, expressed in the map's datum.
-    var targetOnMap: CLLocationCoordinate2D {
-        mapDatum.map(targetPoint)
+    @Published private(set) var sentFrame: Nmea.Frame?
+    var sentPoint: GeoPoint? { sentFrame?.point }
+    private var sentDistance: Double? {
+        guard let sentPoint, let fix = reporter.fix else { return nil }
+        return Geo.distance(sentPoint, fix.point)
     }
 
     /// Compare target and unmodified system observation in the same WGS-84 coordinate space.
     var distanceToDevice: Double? {
-        guard targetSelected, let fix = reportedLocation else { return nil }
+        guard targetSelected else { return nil }
+        if accessory.isLocationDesired {
+            guard reporter.fix?.isFresh(at: Date()) == true else { return nil }
+            return sentDistance
+        }
+        guard let fix = reportedLocation else { return nil }
         return Geo.distance(targetPoint, fix.point)
     }
 
@@ -303,33 +432,50 @@ final class AppModel: ObservableObject {
             changed = verified.observe(system: system, map: mapLocationObservation?.fix,
                                        stationaryTargetSince: stationarySince)
         }
-        guard changed else { return }
+        if changed { applyVerifiedMapDatum(verified) }
+    }
+
+    func applyVerifiedMapDatum(_ verified: MapDatum) {
+        guard verified.confirmedProjection != nil, verified != mapDatum else { return }
         let previous = mapDatum
         mapDatum = verified
         places = []
         Log.info(L10n.text("地图坐标验证：\(verified.projection.rawValue)"))
+        // Only unverified taps need correction. A later map-plane change must never
+        // reinterpret old native coordinates or issue a new WGS-84 accessory target.
+        guard previous.confirmedProjection == nil else { return }
+        defer {
+            mapTargetSelection = nil
+            mapRouteSelections.removeAll()
+            for index in routeUndoHistory.indices { routeUndoHistory[index].selections.removeAll() }
+        }
         guard previous.projection != verified.projection else { return }
+
+        // Undo restores stored WGS-84 vertices. Correct pre-verification history once too.
+        for index in routeUndoHistory.indices {
+            let selections = routeUndoHistory[index].selections
+            for (vertex, selection) in selections {
+                guard routeUndoHistory[index].vertices.indices.contains(vertex),
+                      routeUndoHistory[index].vertices[vertex].point == selection.applied else { continue }
+                routeUndoHistory[index].vertices[vertex].point = selection.resolved(in: verified)
+            }
+        }
 
         // Preserve the physical place of native selections made before validation. Explicit
         // WGS-84/device inputs have no native reference and are never rewritten here.
         var rebased = false
-        if var selection = mapTargetSelection, pointTargetSelected,
+        if let selection = mapTargetSelection, pointTargetSelected,
            Double(draft.latitude) == selection.applied.latitude,
            Double(draft.longitude) == selection.applied.longitude {
             let point = selection.resolved(in: verified)
             draft.latitude = String(format: "%.8f", point.latitude)
             draft.longitude = String(format: "%.8f", point.longitude)
-            selection.applied = GeoPoint(Double(draft.latitude) ?? point.latitude,
-                                         Double(draft.longitude) ?? point.longitude)
-            mapTargetSelection = selection
             rebased = true
         }
-        for (index, var selection) in mapRouteSelections {
+        for (index, selection) in mapRouteSelections {
             guard route.indices.contains(index), route[index].point == selection.applied else { continue }
             let point = selection.resolved(in: verified)
             route[index].point = point
-            selection.applied = point
-            mapRouteSelections[index] = selection
             routeDirty = true
             rebased = true
         }
@@ -414,7 +560,7 @@ final class AppModel: ObservableObject {
         settings.$liveActivities.dropFirst().receive(on: RunLoop.main).sink { [weak self] enabled in
             guard let self else { return }
             if enabled {
-                self.liveActivity.begin(self.statusStore.snapshot, desired: self.accessory.isLocationDesired,
+                self.liveActivity.begin(self.activitySnapshot, desired: self.accessory.isLocationDesired,
                                         enabled: enabled, foreground: self.sceneActive)
             }
         }.store(in: &cancellables)
@@ -517,21 +663,30 @@ final class AppModel: ObservableObject {
         wasConnected = connected
         if case .failed = accessory.location, case .failed = accessory.link,
            sessions.contains(where: { $0.authenticationFailed }) { authenticationRejected = true }
+        let written = connected ? sessions.first?.sentPosition?.frame : nil
+        if written != sentFrame { sentFrame = written }
         statusStore.update(LocationStatusInput(credentialsValid: identity.hasValidCredentials(),
                          authenticationRejected: authenticationRejected, connected: connected,
-                         running: locationState == .running, fix: reporter.fix, connectionBeganAt: connectionBeganAt))
+                         running: locationState == .running, fix: reporter.fix, connectionBeganAt: connectionBeganAt,
+                         distanceMeters: sentDistance, radiusMeters: written?.adoptionRadius(isRoute: draft.mode == .path)))
         manager.target.setPathActive(shouldAdvancePath)
-        liveActivity.synchronize(statusStore.snapshot, desired: accessory.isLocationDesired,
+        liveActivity.synchronize(activitySnapshot, desired: accessory.isLocationDesired,
                                  enabled: settings.liveActivities, foreground: sceneActive)
     }
 
+    func ensureActivityForRefresh() {
+        liveActivity.begin(activitySnapshot, desired: accessory.isLocationDesired,
+                           enabled: settings.liveActivities, foreground: sceneActive)
+    }
+
     func refreshLocalizedPresentation() {
-        liveActivity.synchronize(statusStore.snapshot, desired: accessory.isLocationDesired,
+        liveActivity.synchronize(activitySnapshot, desired: accessory.isLocationDesired,
                                  enabled: settings.liveActivities, foreground: sceneActive)
     }
 
     func setSceneActive(_ active: Bool) {
         sceneActive = active
+        locationRefresh.setForeground(active)
         reporter.setForegroundMonitoring(active)
         if active { identity.refresh() }
         updateLocationStatus()
@@ -565,15 +720,19 @@ final class AppModel: ObservableObject {
         wasConnected = false
         invalidateRouteRequest()
         if draft.mode == .point { manager.target.rerollPointOffset(); target = manager.target.snapshot() }
+        prepareActivitySession()
         accessory.startLocation(rate: draft.rate)
         locationSessionStarted = accessory.isLocationDesired
         updateLocationStatus()
-        liveActivity.begin(statusStore.snapshot, desired: accessory.isLocationDesired, enabled: settings.liveActivities, foreground: sceneActive)
+        liveActivity.begin(activitySnapshot, desired: accessory.isLocationDesired, enabled: settings.liveActivities, foreground: sceneActive)
         refreshLater()
     }
 
     func stopLocation() {
+        activitySession = UUID().uuidString
+        showActivitySpeed = false
         accessory.stopLocation()
+        if locationRefresh.state.phase.isActive { locationRefresh.cancel() }
         updateLocationStatus()
         refreshLater()
     }
@@ -586,10 +745,11 @@ final class AppModel: ObservableObject {
         if draft.mode == .point && !accessory.isLocationDesired {
             manager.target.rerollPointOffset(); target = manager.target.snapshot()
         }
+        if !accessory.isLocationDesired { prepareActivitySession() }
         accessory.retryNow(rate: draft.rate)
         locationSessionStarted = accessory.isLocationDesired
         updateLocationStatus()
-        liveActivity.begin(statusStore.snapshot, desired: accessory.isLocationDesired, enabled: settings.liveActivities, foreground: sceneActive)
+        liveActivity.begin(activitySnapshot, desired: accessory.isLocationDesired, enabled: settings.liveActivities, foreground: sceneActive)
         refreshLater()
     }
 
@@ -677,6 +837,7 @@ final class AppModel: ObservableObject {
         guard allowRouteEditing() else { return }
         let point = mapDatum.wgs(fromMap: latitude, longitude)
         setPoint(latitude: point.latitude, longitude: point.longitude)
+        guard mapDatum.confirmedProjection == nil else { return }
         mapTargetSelection = NativeMapSelection(native: GeoPoint(latitude, longitude),
                                                 applied: GeoPoint(target.latitude, target.longitude))
     }
@@ -685,6 +846,7 @@ final class AppModel: ObservableObject {
         guard allowRouteEditing() else { return }
         let point = mapDatum.wgs(fromMap: latitude, longitude)
         addRoutePoint(latitude: point.latitude, longitude: point.longitude)
+        guard mapDatum.confirmedProjection == nil, !route.isEmpty else { return }
         mapRouteSelections[route.count - 1] = NativeMapSelection(
             native: GeoPoint(latitude, longitude), applied: point)
     }
@@ -961,12 +1123,6 @@ final class AppModel: ObservableObject {
         endRouteSeek()
         route = previous.vertices
         mapRouteSelections = previous.selections
-        for (index, var selection) in mapRouteSelections where route.indices.contains(index) {
-            let point = selection.resolved(in: mapDatum)
-            route[index].point = point
-            selection.applied = point
-            mapRouteSelections[index] = selection
-        }
         targetName = route.isEmpty ? nil : previous.name
         draft.pathSpeedKmh = previous.speed
         draft.pathLoop = previous.loop
@@ -1225,8 +1381,8 @@ final class AppModel: ObservableObject {
         guard allowRouteEditing() else { return }
         let point = place.mapPoint.map { mapDatum.wgs(fromMap: $0) } ?? GeoPoint(place.latitude, place.longitude)
         setPoint(latitude: point.latitude, longitude: point.longitude, name: place.name)
-        mapTargetSelection = place.mapPoint.map { NativeMapSelection(
-            native: $0, applied: GeoPoint(target.latitude, target.longitude)) }
+        mapTargetSelection = mapDatum.confirmedProjection == nil ? place.mapPoint.map { NativeMapSelection(
+            native: $0, applied: GeoPoint(target.latitude, target.longitude)) } : nil
         placeQuery = place.name
         places = []
         recenterOnTarget()
