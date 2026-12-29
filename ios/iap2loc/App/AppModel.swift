@@ -139,6 +139,8 @@ struct TargetDraft {
 /// screens share. Everything here is touched on the main thread.
 @MainActor
 final class AppModel: ObservableObject {
+    static let shared = AppModel()
+
     let settings: AppSettings
     let identity: IdentityStore
     let config: AppConfig
@@ -271,6 +273,7 @@ final class AppModel: ObservableObject {
     private var authenticationRejected = false
     private var wasConnected = false
     private var sceneActive = false
+    var isSceneActive: Bool { sceneActive }
     let accessory: AccessoryCoordinator
 
     @Published var draft = TargetDraft()
@@ -573,6 +576,14 @@ final class AppModel: ObservableObject {
         NotificationCenter.default.publisher(for: UIApplication.willTerminateNotification)
             .sink { [weak self] _ in self?.stopLocation() }
             .store(in: &cancellables)
+        NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in
+                guard let self else { return }
+                if !self.sceneActive { self.setSceneActive(true) }
+                else { self.ensureLiveActivity() }
+            }
+            .store(in: &cancellables)
 
         // The virtual endpoint never declares a Bluetooth transport, so the reported adapter address
         // is meaningless here: keep it out of the profile and out of iap2loc.json.
@@ -655,7 +666,7 @@ final class AppModel: ObservableObject {
         updateLocationStatus()
     }
 
-    private func updateLocationStatus() {
+    func updateLocationStatus() {
         if !accessory.isLocationDesired && locationState != .stopping { locationSessionStarted = false }
         let connected = accessoryState.isReady && accessory.isLocationDesired
         if connected && !wasConnected { connectionBeganAt = Date() }
@@ -674,9 +685,13 @@ final class AppModel: ObservableObject {
                                  enabled: settings.liveActivities, foreground: sceneActive)
     }
 
-    func ensureActivityForRefresh() {
+    func ensureLiveActivity() {
         liveActivity.begin(activitySnapshot, desired: accessory.isLocationDesired,
                            enabled: settings.liveActivities, foreground: sceneActive)
+    }
+
+    func ensureActivityForRefresh() {
+        ensureLiveActivity()
     }
 
     func refreshLocalizedPresentation() {
@@ -690,6 +705,7 @@ final class AppModel: ObservableObject {
         reporter.setForegroundMonitoring(active)
         if active { identity.refresh() }
         updateLocationStatus()
+        if active { ensureLiveActivity() }
     }
 
     // MARK: - Location lifecycle
@@ -734,6 +750,20 @@ final class AppModel: ObservableObject {
         accessory.stopLocation()
         if locationRefresh.state.phase.isActive { locationRefresh.cancel() }
         updateLocationStatus()
+        refreshLater()
+    }
+
+    func stopLocationAndWait() async {
+        activitySession = UUID().uuidString
+        showActivitySpeed = false
+        if locationRefresh.state.phase.isActive { locationRefresh.cancel() }
+        await withCheckedContinuation { continuation in
+            accessory.stopLocation {
+                continuation.resume()
+            }
+        }
+        updateLocationStatus()
+        await liveActivity.flush()
         refreshLater()
     }
 
